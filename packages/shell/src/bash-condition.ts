@@ -8,7 +8,7 @@ import type { RunnerHost } from './builtin.ts';
 import { conditionalPattern } from './conditional-pattern.ts';
 import type { Expansion, Reading } from './expansion.ts';
 import type { Condition } from './script-tree.ts';
-import { Unassignable } from './shell-state.ts';
+import { Exit, Unassignable } from './shell-state.ts';
 import { type TestContext, binary, unary } from './test-expression.ts';
 import type { Xtrace } from './xtrace.ts';
 
@@ -41,13 +41,27 @@ export async function condition(
       return value !== undefined;
     },
   };
+  /** `-v a[i]`: that element is set; `a[@]`: any. */
+  async function has(name: string, sub: string): Promise<number> {
+    if (!state.has(name)) context.variable(name);
+    const array = state.elements(name);
+    if (sub === '@' || sub === '*') return Number(!array.size);
+    // bash reads `-v a['1']` without its quotes.
+    const unquoted = sub.replace(/'([^']*)'|"([^"]*)"/gu, '$1$2');
+    const index = state.index(name, await expand.subscript(unquoted, from));
+    if (index < 0n) report(`${name}: bad array subscript`);
+    return Number(index < 0n || !array.has(index));
+  }
   /** What is wrong in one test is told, and is that test's status alone. */
   const answer = (holds: () => boolean): number => {
     try {
       return Number(!holds());
     } catch (error) {
       if (error instanceof Unassignable) report(error.message);
-      else if (error instanceof ArithmeticError || error instanceof TestError)
+      else if (error instanceof ArithmeticError && error.fatal) {
+        report(error.message);
+        throw new Exit(1, false);
+      } else if (error instanceof ArithmeticError || error instanceof TestError)
         report(`[[: ${error.message}`);
       else throw error;
       return error instanceof TestError ? 2 : 1;
@@ -72,7 +86,9 @@ export async function condition(
       // bash: no variable has another name (`@`, `#`, `a-`); an element is refused as by `test`.
       // A number with blanks or a `+` is a positional parameter.
       const name = op === '-v' ? String(bashNumber(left) ?? left) : left;
-      if (op === '-v' && !/^(?:\w+|[a-zA-Z_]\w*\[.+\])$/su.test(name)) return 1;
+      const element = op === '-v' && /^([a-zA-Z_]\w*)\[(.+)\]$/su.exec(name);
+      if (element) return has(element[1]!, element[2]!);
+      if (op === '-v' && !/^\w+$/u.test(name)) return 1;
       return answer(() => unary(op, name, context));
     }
     const { value, pattern } = await expand.operandOf(right, reading);

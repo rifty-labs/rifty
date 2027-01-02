@@ -158,7 +158,6 @@ describe('the terminal shell across lines', () => {
 
   it.each([
     ["echo no; read 'a[0]' < f", undefined],
-    ["echo no; command unset 'X[0]'", undefined],
     ['echo no; set -s', 'sh'],
     ['echo no; command set -ep', 'sh'],
     ['echo no; set -i', 'sh'],

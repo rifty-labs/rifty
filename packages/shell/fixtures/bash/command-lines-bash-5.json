@@ -4843,7 +4843,7 @@
       }
     },
     {
-      "id": "differs-spaced-subscript",
+      "id": "array-spaced-subscript",
       "command": "a[1 + 2]=x; echo $?",
       "setup": {},
       "bash": {

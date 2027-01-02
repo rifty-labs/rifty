@@ -10,6 +10,7 @@ import {
   type Program,
   type Redirect,
   type Word,
+  matchingBracket,
   writtenText,
 } from './script-tree.ts';
 
@@ -30,7 +31,7 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
     '${!NAME}, ${NAME@Q}, ${NAME~} and ${ command; } are not supported yet',
   ],
   special: ['special-parameter', '$- has no value here'],
-  array: ['array', 'arrays are not supported yet'],
+  array: ['array', 'this array form is not supported yet'],
   'ansi-c': ['ansi-c-quoting', "$'…' is not supported yet — use printf"],
   process: [
     'process-substitution',
@@ -43,6 +44,8 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
 };
 
 export class ScriptSyntaxError extends SyntaxError {
+  /** bash's status for it: 1 inside `a=(…)`. */
+  status = 2;
   /** `line`: where it stands; where a dash stopped reading. */
   constructor(
     message: string,
@@ -144,8 +147,19 @@ export abstract class WordSyntax {
     }
   }
 
+  /** Where a subscript's blanks end no word: `a[1 + 2]=x` before the command's name, `[1 + 2]=x` in `(…)`. */
+  protected place: 'command' | 'operand' | 'element' = 'command';
+
   protected word(inside?: Inside): Word {
     const at = this.i;
+    // bash reads `name[` before a command's name, `[` in `(…)`, to its `]`: blanks there end nothing.
+    const lead =
+      !inside && this.place !== 'operand' && this.dialect === 'bash'
+        ? (this.place === 'command' ? /^[a-zA-Z_]\w*\[/u : /^\[/u).exec(this.source.slice(at))
+        : null;
+    const close = lead ? matchingBracket(this.source, at + lead[0].length) : undefined;
+    if (close === -1) this.unterminated('', ']', at);
+    const indexEnd = close === undefined ? undefined : close + 1 - at;
     const parts: Part[] = [];
     const outer = inside?.quoted ?? false;
     /** `"` is itself. */
@@ -171,7 +185,8 @@ export abstract class WordSyntax {
       else parts.push({ kind: 'literal', text, quoted });
     };
     const ends = (): boolean => {
-      if (!inside) return !inner && boundary.test(this.char);
+      if (!inside)
+        return !inner && boundary.test(this.char) && !(indexEnd && this.i < at + indexEnd);
       if (pattern && !inner && /[<>]/u.test(this.char) && this.source[this.i + 1] === '(')
         this.gap('process', this.source.slice(this.i, this.i + 2), this.i);
       if (this.char === '(' && this.i === group) return false;
@@ -251,6 +266,8 @@ export abstract class WordSyntax {
       } else {
         if (pattern && !inner && /[?*+@!]/u.test(c)) group = this.i;
         if ((sums || pattern) && !inner) level += c === '(' ? 1 : c === ')' ? -1 : 0;
+        // `${a[b[0]]}`: a subscript's own brackets.
+        if (sums && !inner && inside.stops === ']') level += c === '[' ? 1 : c === ']' ? -1 : 0;
         literal(c, double);
       }
     }
@@ -269,7 +286,7 @@ export abstract class WordSyntax {
     if (this.source[start] === '$') this.continuations();
     if (this.char === ')') {
       this.i++;
-      return this.noElement(expression, start);
+      return this.checkNames(expression, start);
     }
     if (this.dialect === 'sh') this.syntax("Missing '))'");
     if (!this.char) this.unterminated("Missing '))'", ')', start);
@@ -277,8 +294,8 @@ export abstract class WordSyntax {
     return undefined;
   }
 
-  /** No arrays: `a[0]` in an expression bash reads. `start`: of what the refusal names. */
-  protected noElement(expression: Word, start: number, typed = false): Word {
+  /** The names an expression bash reads, checked before anything runs. `start`: of what the refusal names. */
+  protected checkNames(expression: Word, start: number, typed = false): Word {
     const text = writtenText(expression);
     if (this.dialect !== 'bash') return expression;
     // `36#PPID` is a number, `64#a@PPID` too; `${x}PPID` is another name.
@@ -290,8 +307,23 @@ export abstract class WordSyntax {
         names.push(part.name);
       }
     for (const name of names) refuseWritten(name, this.source);
-    if (/[a-zA-Z_]\w*\[/u.test(text)) this.gap('array', this.source.slice(start, this.i), start);
     return expression;
+  }
+
+  /** The names `a[i]=x`'s or `[i]=x`'s subscript reads, not its value's. */
+  protected subscript({ raw, at, parts }: Word): void {
+    const read: Part[] = [];
+    for (const part of parts) {
+      if (part.kind !== 'literal') {
+        read.push(part);
+        continue;
+      }
+      const text = read.length ? part.text : part.text.replace(/^\w*\[/u, '');
+      const end = text.search(/\]\+?=/u);
+      read.push({ ...part, text: end < 0 ? text : text.slice(0, end) });
+      if (end >= 0) break;
+    }
+    this.checkNames({ raw, at, parts: read }, at);
   }
 
   private parameter(start: number, quoted: boolean): Part | undefined {
@@ -321,8 +353,7 @@ export abstract class WordSyntax {
     const bash = this.dialect === 'bash';
     const rest = this.source.slice(this.i);
     if (bash && /^[ \t\n|]/u.test(rest)) this.lacks(start, 'parameter');
-    const sized = /^#([a-zA-Z_]\w*\[[^\]]*\]?)/u.exec(rest)?.[1];
-    if (bash && sized && !PLACE.test(sized)) this.lacks(start, 'array');
+    if (bash && /^[#!]?[a-zA-Z_]\w*\[/u.test(rest)) return this.element(start, quoted);
     // `${#x}`; not `${#}`, `${#-x}`.
     const from = this.i;
     let name = '';
@@ -343,18 +374,38 @@ export abstract class WordSyntax {
       this.close(start);
       return { kind: 'bad', raw: this.source.slice(start, this.i), quoted };
     }
-    if (op?.kind === 'default' && op.test === '=' && name.endsWith(']')) this.lacks(start, 'array');
     this.close(start);
     this.special(name, this.source.slice(start, this.i), start);
     return { kind: 'parameter', name, quoted, ...(op ? { op } : {}) };
   }
   private parameterName(): string {
+    return this.lexeme(NAME);
+  }
+  /** `${a[i]…}`, `${#a[i]}`, `${!a[@]}`, at the `#`, `!` or the name. */
+  private element(start: number, quoted: boolean): Part {
+    const keys = this.char === '!';
+    const length = this.char === '#';
+    if (keys || length) this.i++;
     const name = this.lexeme(NAME);
-    const first = `${name}[0]`;
-    if (this.dialect !== 'bash' || !PLACE.test(first) || !this.source.startsWith('[0]', this.i))
-      return name;
-    this.i += 3;
-    return first;
+    // A terminal's bash holds none of these; main refused every element by name.
+    if (!this.bashProgram && unknownBashVariable(name))
+      throw new NotImplementedError('shell.special-parameter', name);
+    this.special(name, name, start, true);
+    // `${FUNCNAME[0]}`: the one element of these there is.
+    const place = PLACE.test(name);
+    if (place && !this.source.startsWith('[0]', this.i)) this.lacks(start, 'array');
+    this.i++;
+    const sub = this.checkNames(this.word({ kind: 'arithmetic', quoted: true, stops: ']' }), start);
+    if (!sub.raw || this.char !== ']') this.lacks(start, 'array');
+    this.i++;
+    const element = sub.raw === '@' || sub.raw === '*' ? sub.raw : sub;
+    if (keys && typeof element !== 'string') this.lacks(start, 'parameter');
+    const op = length ? ({ kind: 'length' } as const) : this.operation(start, quoted);
+    if (op === null || this.source[this.i] !== '}' || (op?.kind === 'default' && op.test === '='))
+      this.lacks(start, 'array');
+    this.close(start);
+    if (place) return { kind: 'parameter', name: `${name}[0]`, quoted, ...(op ? { op } : {}) };
+    return { kind: 'parameter', name, quoted, keys, element, ...(op ? { op } : {}) };
   }
   private close(start: number): void {
     if (this.char !== '}') this.unterminated("Missing '}'", '}', start);
@@ -405,7 +456,7 @@ export abstract class WordSyntax {
     }
     if (token === ':') {
       const expression = (stops: string): Word =>
-        this.noElement(this.word({ kind: 'arithmetic', quoted: true, stops }), start);
+        this.checkNames(this.word({ kind: 'arithmetic', quoted: true, stops }), start);
       const offset = expression(':}');
       if (this.char !== ':') return { kind: 'substring', offset } as const;
       this.i++;

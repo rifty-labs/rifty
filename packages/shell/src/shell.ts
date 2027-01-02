@@ -345,7 +345,7 @@ export class Shell {
       }
       parsed = parseLine(source.text, { ...syntax, file: source.file });
     } catch (error) {
-      state.status = error instanceof NotImplementedError ? 1 : 2;
+      state.status = error instanceof ScriptSyntaxError ? error.status : 1;
       if (this.typed || !(error instanceof ScriptSyntaxError)) throw error;
       if (this.bashStart)
         display.write(syntaxTold(error, source, source.file ?? `${this.name}: -c`), 'stderr');
@@ -490,7 +490,7 @@ export class Shell {
   ): void {
     const controller = new AbortController();
     let diedOf: SignalName | undefined;
-    const own = state.clone();
+    const own = state.clone(false, true);
     const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
     own.shed('job', lone);
     // As a pipeline's stage: `break` knows no loop outside it.

@@ -76,7 +76,16 @@ export interface ShellFunction {
 }
 /** Variables as they were outside. */
 type Saved = ReadonlyMap<string, Variable>;
+/** An indexed array; element 0 is also its scalar value in `vars`. */
+interface Indexed {
+  readonly values: Map<bigint, string>;
+  /** One past the highest index ever set, until that one is unset. */
+  next: bigint;
+  /** Another state may read `values`: the first write copies them. */
+  shared: boolean;
+}
 interface Variable {
+  readonly array?: Indexed;
   readonly value: string | undefined;
   readonly exported: boolean;
   /** One of `numbers`. */
@@ -299,8 +308,60 @@ export class State {
     return this;
   }
 
+  private arrays = new Map<string, Indexed>();
+  private writable(name: string, keep: boolean): Indexed {
+    if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`);
+    const old = keep ? this.arrays.get(name) : undefined;
+    if (old && !old.shared) return old;
+    const values = keep ? new Map(this.elements(name)) : new Map<bigint, string>();
+    const array = { values, next: old?.next ?? BigInt(values.size), shared: false };
+    this.arrays.set(name, array);
+    return array;
+  }
+  /** A scalar is element 0. */
+  elements(name: string): ReadonlyMap<bigint, string> {
+    const array = this.arrays.get(name);
+    if (array) return array.values;
+    const scalar = this.get(name);
+    return scalar === undefined ? new Map() : new Map([[0n, scalar]]);
+  }
+  isArray(name: string): boolean {
+    return this.arrays.has(name);
+  }
+  /** An array without elements too. */
+  has(name: string): boolean {
+    return this.arrays.has(name) || this.vars.has(name);
+  }
+  /** A negative index counts back from one past the last. */
+  index(name: string, n: bigint): bigint {
+    const array = this.arrays.get(name);
+    // A scalar has no element before 0.
+    return n >= 0n || !array ? n : array.next + n;
+  }
+  unsetElement(name: string, index: bigint): void {
+    const array = this.writable(name, true);
+    if (!array.values.delete(index)) return;
+    if (index === 0n) this.vars.delete(name);
+    if (array.next === index + 1n) {
+      array.next = 0n;
+      for (const i of array.values.keys()) if (i >= array.next) array.next = i + 1n;
+    }
+  }
+  /** `keep`: on top of the elements there are. */
+  setArray(name: string, values: ReadonlyMap<bigint, string>, keep = false): void {
+    const array = this.writable(name, keep);
+    for (const [i, text] of values) {
+      array.values.set(i, text);
+      if (i >= array.next) array.next = i + 1n;
+    }
+    const first = array.values.get(0n);
+    if (first === undefined) this.vars.delete(name);
+    else this.vars.set(name, first);
+  }
+
   /** `undefined`: unset. */
-  get(name: string): string | undefined {
+  get(name: string, index?: bigint): string | undefined {
+    if (index !== undefined) return this.elements(name).get(this.index(name, index));
     if (!this.computed.has(name)) return this.vars.get(name);
     const value = this.numbers!.read(name);
     if (name === 'RANDOM') this.vars.set(name, value);
@@ -343,14 +404,18 @@ export class State {
     this.status = this.status === 0 ? 1 : 0;
   }
 
-  assign(name: string, value: string): void {
-    if (!this.outer?.own.has(name)) this.outer?.state.assign(name, value);
-    this.set(name, value);
+  assign(name: string, value: string, index?: bigint): void {
+    if (!this.outer?.own.has(name)) this.outer?.state.assign(name, value, index);
+    this.set(name, value, index);
   }
   /** Here only: a command's own assignment. */
-  set(name: string, value: string): void {
+  set(name: string, value: string, index?: bigint): void {
     if (this.readonly.has(name)) throw new Unassignable(`${name}: readonly variable`);
-    if (this.computed.has(name)) this.give(name, value);
+    if (index !== undefined || this.arrays.has(name)) {
+      const i = this.index(name, index ?? 0n);
+      if (i < 0n) throw new Unassignable(`${name}[${index}]: bad array subscript`);
+      this.setArray(name, new Map([[i, value]]), true);
+    } else if (this.computed.has(name)) this.give(name, value);
     else {
       this.vars.set(name, value);
       if (this.allexport) this.exported.add(name);
@@ -411,7 +476,9 @@ export class State {
 
   private variable(name: string): Variable {
     const [exported, computed] = [this.exported.has(name), this.computed.has(name)];
-    return { value: this.vars.get(name), exported, computed };
+    const array = this.arrays.get(name);
+    if (array) array.shared = true;
+    return { value: this.vars.get(name), exported, computed, array };
   }
 
   /** `local name`; true: a new one, which bash starts unset. */
@@ -423,6 +490,7 @@ export class State {
     const { hidden } = called.at(-1)!;
     this.change(called, { hidden: new Map(hidden).set(name, this.variable(name)) });
     this.plain(name);
+    this.arrays.delete(name);
     // The value of `X=1 f` is `local X`'s too.
     return !holder.at(-1)?.assigned;
   }
@@ -434,10 +502,11 @@ export class State {
   unset(name: string): boolean {
     const path = this.upTo(({ hidden }) => hidden.has(name));
     const holder = path.at(-1);
-    const known = holder !== undefined || this.vars.has(name) || this.computed.has(name);
+    const known = holder !== undefined || this.has(name) || this.computed.has(name);
     if (!holder) this.dropped.add(name);
     if (!holder || holder === this.called.at(-1)) {
       this.plain(name);
+      this.arrays.delete(name);
       this.vars.delete(name);
       this.exported.delete(name);
       return known;
@@ -458,7 +527,9 @@ export class State {
   }
 
   private restore(hidden: Iterable<readonly [string, Variable]>): void {
-    for (const [name, { value, exported, computed }] of hidden) {
+    for (const [name, { value, exported, computed, array }] of hidden) {
+      if (array) this.arrays.set(name, array);
+      else this.arrays.delete(name);
       if (computed) this.computed = new Set([...this.computed, name]);
       if (value === undefined) this.vars.delete(name);
       else this.vars.set(name, value);
@@ -483,6 +554,7 @@ export class State {
     this.frame = { assigned, hidden, outer: this.frame };
     for (const [name, value] of assigned) {
       this.plain(name);
+      this.arrays.delete(name);
       this.vars.set(name, value);
       this.exported.add(name);
     }
@@ -558,8 +630,11 @@ export class State {
     else this.jobs.clear();
   }
 
-  /** `here`: in the shell's own process, its random numbers and jobs the shell's. */
-  clone(here = false): State {
+  /**
+   * `here`: in the shell's own process, its random numbers and jobs the shell's. `alongside`: it
+   * runs while this one goes on (`&`), so this one copies an array it writes too.
+   */
+  clone(here = false, alongside = false): State {
     const { vars, exported, cwd, params, jobs } = this;
     const own = new State(new Map(vars), new Set(exported), cwd, params, here ? jobs : jobs.copy());
     for (const [name, each] of this.functions) own.functions.set(name, each);
@@ -573,6 +648,10 @@ export class State {
     if (!here && !own.inheritedTraps && (this.onExit || this.onInt))
       own.inheritedTraps = { onExit: this.onExit, onInt: this.onInt };
     if (this.exitTrap) own.exitTrap = here ? this.exitTrap : { ...this.exitTrap, active: false };
+    for (const [name, array] of this.arrays) {
+      own.arrays.set(name, { ...array, shared: true });
+      if (alongside) array.shared = true;
+    }
     own.computed = this.computed;
     own.numbers = here ? this.numbers : this.numbers?.fork();
     own.readonly = this.readonly;
@@ -592,7 +671,8 @@ export class State {
     const own: (readonly [string, string])[] = [];
     for (const name of this.exported) {
       const value = this.bash ? this.kept(name, this.bash) : this.vars.get(name);
-      if (value !== undefined) own.push([name, value]);
+      // bash exports no array.
+      if (value !== undefined && !this.arrays.has(name)) own.push([name, value]);
     }
     // Defines each: a variable can be named `__proto__`.
     return Object.fromEntries([...own, ...extra]);

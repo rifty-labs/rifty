@@ -5,7 +5,7 @@ The shell language and what a line of it runs (ADR-0618).
 - **Reading**: `script-syntax.ts` (commands), `word-syntax.ts` (words), `script-tree.ts` (the tree both
   make). One parser for typed lines and bash processes (`bash-program.ts`, `ansi-c.ts`), `sh -c` lines and sh files (dash).
 - **Running**: `runner.ts` (the tree), `expansion.ts` (words) with `arithmetic.ts`, `pattern.ts`,
-  `brace-expand.ts`, `glob-expand.ts`, `bash-condition.ts` and `conditional-pattern.ts` (`[[ … ]]`); `fds.ts` (descriptors), `redirects.ts`, `shell-state.ts` (what a subshell copies).
+  `brace-expand.ts`, `glob-expand.ts`, `bash-condition.ts` and `conditional-pattern.ts` (`[[ … ]]`), `runner-parts.ts` (`case`, array writes); `fds.ts` (descriptors), `redirects.ts`, `shell-state.ts` (what a subshell copies).
 - **Commands that change the shell**: `builtin.ts` (what they share), `line-builtins.ts`,
   `test-expression.ts` (bash's reading in `bash-test.ts`), `read-fields.ts`; the options refused by name:
   `builtin-options.ts`; `set -x`: `xtrace.ts`. Every other command: one file in `commands/`.

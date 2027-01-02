@@ -10,7 +10,7 @@ code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 
 ## Remaining
 
-- `[[ … =~ … ]]` and `BASH_REMATCH`, indexed arrays, `declare`. Then `pushd/popd` and process substitution by program.
+- `[[ … =~ … ]]` and `BASH_REMATCH`; `declare`, `local a=(…)` and `read -a`; associative arrays. Then `pushd/popd` and process substitution by program.
 - `bash -s` and stdin with no file. A `read` in the program consumes input from the same descriptor.
   `BASH_ENV`, other invocation options and `BASH_VERSINFO` remain named refusals, so do `SHELLOPTS` and `BASHOPTS` names
   that change what a program does (`noclobber`, `posix`, `nullglob` …: `bash-program.ts`).

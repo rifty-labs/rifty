@@ -91,14 +91,6 @@ describe('Shell — multi-line input', () => {
   );
 
   it.each([
-    ['echo ${#a[@]}', 'shell.array'],
-    ['echo ${#a[0]}', 'shell.array'],
-    ['echo $((a[1] + 1))', 'shell.array'],
-    ['echo $((a[1]=2))', 'shell.array'],
-    ['for ((i=a[0]; i<1; i++)); do :; done', 'shell.array'],
-    ['for ((i=0; i<0; a[0]++)); do :; done', 'shell.array'],
-    ['echo ${x:a[0]:1}', 'shell.array'],
-    ['echo ${x:0:a[0]}', 'shell.array'],
     ['echo ${ echo hi; }', 'shell.parameter-expansion'],
     ['echo "${x:-$\'\\t\'}"', 'shell.ansi-c-quoting'],
   ])('refused before anything runs: %s', async (command, feature) => {

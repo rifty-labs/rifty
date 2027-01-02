@@ -19,8 +19,6 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-redirect-word-status`.
 - **A quoted here-document delimiter holding `$`** (`<<"$E"`) never closes the body; the warning
   names it. `differs-delimiter-dollar`.
-- **A subscript with blanks** (`a[1 + 2]=x`) is a command name, 127; without blanks: `shell.array`.
-  `differs-spaced-subscript`.
 - **`cd ""`** stays put, 0, as bash 5.2; 5.3: `null directory`.
 - **A syntax error in `eval`'s or `.`'s text**: none of its lines run; bash runs those before it.
 - **`. file x`** gives the file's `$1`… back after it, also where the file did `set -- …` (bash keeps

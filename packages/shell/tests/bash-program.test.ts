@@ -117,7 +117,7 @@ it.each([
   'echo "$BASH_VERSINFO"',
   'echo "${BASH_VERSINFO[0]}"',
   '[[ -v PPID ]]',
-  'x=(a)',
+  'x=("$BASH_VERSINFO")',
   "trap '[[ -v PPID ]] && echo done' EXIT",
   'eval "[[ -v PPID ]]"',
   'printf "%5s" a',

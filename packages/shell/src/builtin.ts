@@ -29,6 +29,8 @@ export interface Call {
   keep(): void;
   /** A variable's or a parameter's value. */
   value(name: string): string | undefined;
+  /** A subscript given as text, read as `$((…))` is (`unset 'a[$i]'`). */
+  index(text: string): Promise<bigint>;
   /** `eval`, `.`: runs the text as if it stood here; one that is no syntax does not, and ends a dash. */
   evaluate(source: Source): Promise<void>;
 }

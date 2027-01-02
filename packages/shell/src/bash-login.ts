@@ -36,6 +36,6 @@ export function loginFile(host: RunnerHost, state: State, fds: Fds): [Source, Pr
   } catch (error) {
     if (!(error instanceof ScriptSyntaxError)) throw error;
     told(syntaxTold(error, opened));
-    throw new Exit(2);
+    throw new Exit(error.status);
   }
 }

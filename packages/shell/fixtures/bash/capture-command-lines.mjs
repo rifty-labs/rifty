@@ -613,7 +613,7 @@ const CASES = [
   ['differs-redirect-word-stderr', 'cat 2>err <<< "$(echo warn >&2; echo hi)"; cat err'],
   ['differs-redirect-word-status', '> $(echo f; false); echo $?'],
   ['differs-delimiter-dollar', 'cat <<"$E"\nhello\n$E'],
-  ['differs-spaced-subscript', 'a[1 + 2]=x; echo $?'],
+  ['array-spaced-subscript', 'a[1 + 2]=x; echo $?'],
   ['differs-job-stdin', 'echo hi | { cat & } | cat'],
   ['shell-line-number', 'echo "[$LINENO]"'],
   ['differs-shell-variables', 'echo "[${BASH_VERSION%%.*}]"'],

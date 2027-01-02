@@ -5,7 +5,15 @@ export type Dialect = 'sh' | 'bash';
 export type Part = { quoted: boolean } & (
   | { kind: 'literal'; text: string }
   /** `bare`: `$NAME`, which a name character after it would lengthen. */
-  | { kind: 'parameter'; name: string; bare?: boolean; op?: ParameterOp }
+  /** `element`: `${name[i]}`, `${name[@]}`; `keys`: `${!name[@]}`. */
+  | {
+      kind: 'parameter';
+      name: string;
+      bare?: boolean;
+      op?: ParameterOp;
+      element?: Word | '@' | '*';
+      keys?: boolean;
+    }
   | { kind: 'substitution'; body: Program }
   | { kind: 'arithmetic'; expression: Word }
   /** `${…}` that is no expansion: an error where it is reached. */
@@ -24,6 +32,8 @@ export interface Word {
   at: number;
   raw: string;
   parts: Part[];
+  /** `name=(…)`: its words. */
+  elements?: Word[];
 }
 export interface Redirect {
   fd: number;
@@ -90,4 +100,27 @@ export function literalText(word: Word): string | undefined {
     text += part.text;
   }
   return text;
+}
+
+/** The `]` closing the `[` before `from`, past quotes and nested brackets; -1: none. */
+export function matchingBracket(source: string, from: number): number {
+  let depth = 1;
+  for (let i = from; i < source.length; i++) {
+    const c = source[i];
+    if (c === '\\') i++;
+    else if (c === "'" || c === '"') {
+      const end = c === "'" ? source.indexOf("'", i + 1) : closingQuote(source, i + 1);
+      if (end < 0) return -1;
+      i = end;
+    } else if (c === '[') depth++;
+    else if (c === ']' && --depth === 0) return i;
+  }
+  return -1;
+}
+function closingQuote(source: string, from: number): number {
+  for (let i = from; i < source.length; i++) {
+    if (source[i] === '\\') i++;
+    else if (source[i] === '"') return i;
+  }
+  return -1;
 }

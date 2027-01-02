@@ -1,15 +1,25 @@
-/** `$((…))`, `((…))`: 64-bit integers, as bash 5 (names that hold expressions, `++`, `**`, `,`, `base#n`) or dash. */
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
-
-export class ArithmeticError extends Error {}
+export class ArithmeticError extends Error {
+  /** `fatal`: in a subscript, which bash's `((…))` does not survive. */
+  constructor(
+    message: string,
+    readonly fatal = false,
+  ) {
+    super(message);
+  }
+}
 
 export interface Variables {
   /** `undefined`: unset. */
-  get(name: string): string | undefined;
-  set(name: string, value: string): void;
+  get(name: string, index?: bigint): string | undefined;
+  /** `written`: the subscript as the expression spells it. */
+  set(name: string, value: string, index?: bigint, written?: string): void;
+  /** A diagnostic the expression goes on past; `failed`: a `set -e` shell ends on it. */
+  warn?(message: string, failed?: boolean): void;
 }
 
 const MAX = 2n ** 63n - 1n;
+/** `a[]`: bash reads it as no element. */
+export const EMPTY = -(2n ** 64n);
 const wrap = (n: bigint): bigint => BigInt.asIntN(64, n);
 const bit = (truth: boolean): bigint => (truth ? 1n : 0n);
 
@@ -55,6 +65,8 @@ export function evaluate(text: string, bash: boolean, variables: Variables, dept
 
 class Evaluation {
   private i = 0;
+  /** The last subscript read, as written. */
+  private written = '';
   /** Where the last token read starts. */
   private last = 0;
   constructor(
@@ -70,6 +82,9 @@ class Evaluation {
     const value = this.comma(true);
     if (this.rest !== '') {
       if (!this.bash) this.fail('expecting EOF');
+      // bash reads the name there before it finds no operator: `set -u` can tell it first.
+      const next = /^[a-zA-Z_]\w*/u.exec(this.rest)?.[0];
+      if (next) this.variables.get(next);
       if (this.rest.startsWith('=')) this.fail('attempted assignment to non-variable');
       this.fail(
         /^[\w()]/u.test(this.rest) || STEP.test(this.rest)
@@ -114,22 +129,82 @@ class Evaluation {
     return value;
   }
 
+  /** A write to `a[]`: bash tells it is no name, writes nothing and goes on. */
+  private noName(name: string, value = 0n): bigint {
+    this.variables.warn?.(`\`${name}[]': not a valid identifier`, false);
+    return value;
+  }
+
+  private subscript(live: boolean, name = '', quiet = false): bigint | undefined {
+    const start = this.i - name.length;
+    const blank = /^\[\s+\]/u.test(this.rest);
+    if (!this.bash || !this.eat('[')) return;
+    // No `]` to it: bash names the element as far as it goes.
+    if (!this.rest.includes(']')) this.fail('bad array subscript', this.text.slice(start));
+    // bash reads `a[]` as no element, and says so twice; `a[ ]` is element 0.
+    if (this.eat(']')) {
+      if (blank) return 0n;
+      if (live && !quiet)
+        for (const _ of [1, 2]) this.variables.warn?.(`${name}[]: bad array subscript`, true);
+      return EMPTY;
+    }
+    // The subscript is an expression of its own: bash names it, not the whole, when it fails.
+    let depth = 1;
+    let end = this.i;
+    while (depth && end < this.text.length) {
+      const c = this.text[end++];
+      depth += c === '[' ? 1 : c === ']' ? -1 : 0;
+    }
+    if (depth) this.fail('bad array subscript', this.text.slice(start));
+    const inner = this.text.slice(this.i, end - 1);
+    this.written = inner;
+    this.advance(end - this.i);
+    if (/^\s*[@*]\s*$/u.test(inner)) {
+      if (live) this.variables.warn?.(`${name}[${inner.trim()}]: bad array subscript`, true);
+      return EMPTY;
+    }
+    if (!live) return 0n;
+    // bash asks for the name before its subscript: `set -u` tells of an unset one first.
+    if (!quiet) this.variables.get(name);
+    try {
+      return new Evaluation(inner, true, this.variables, this.depth + 1).run();
+    } catch (error) {
+      if (!(error instanceof ArithmeticError)) throw error;
+      throw new ArithmeticError(error.message, true);
+    }
+  }
+
   private assignment(live: boolean): bigint {
     const name = /^[a-zA-Z_]\w*/u.exec(this.rest)?.[0];
-    const after = name && this.rest.slice(name.length).trimStart();
+    let after = name && this.rest.slice(name.length).trimStart();
+    // Look past a possible index without evaluating it twice (a[i++] += n).
+    if (this.bash && after?.startsWith('[')) {
+      let depth = 1;
+      let end = 1;
+      while (depth && end < after.length) {
+        const c = after[end++];
+        depth += c === '[' ? 1 : c === ']' ? -1 : 0;
+      }
+      after = after.slice(end).trimStart();
+    }
     const op = after && ASSIGN.exec(after)?.[0];
     if (!name || !op) return this.conditional(live);
     this.advance(name.length);
-    const before = this.bash && live && op !== '=' ? this.value(name) : 0n;
+    // A plain `=` reads no element: bash tells nothing of `a[]` before its write.
+    const index = this.subscript(live, name, op === '=');
+    if (live && op !== '=' && index === EMPTY) this.variables.get(name, EMPTY);
+    const before =
+      this.bash && live && op !== '=' && index !== EMPTY ? this.value(name, index) : 0n;
     this.advance(op.length);
     const from = this.i;
     const right = this.assignment(live);
     if (!live) return 0n;
+    if (index === EMPTY) return this.noName(name, right);
     const value =
       op === '='
         ? right
         : this.apply(op.slice(0, -1), this.bash ? before : this.value(name), right, from);
-    this.variables.set(name, String(value));
+    this.variables.set(name, String(value), index, this.written);
     return value;
   }
 
@@ -187,8 +262,11 @@ class Evaluation {
     const step = this.bash ? /^(\+\+|--)\s*([a-zA-Z_]\w*)/u.exec(this.rest) : null;
     if (step) {
       this.advance(step[0].length);
-      this.named(step[2]!);
-      return live ? this.step(step[2]!, step[1]!) : 0n;
+      const index = this.subscript(live, step[2]);
+      this.named();
+      if (index === EMPTY && live) this.variables.get(step[2]!, EMPTY);
+      if (index === EMPTY) return live ? this.noName(step[2]!, step[1] === '++' ? 1n : -1n) : 0n;
+      return live ? this.step(step[2]!, step[1]!, index) : 0n;
     }
     if (this.eat('-')) return wrap(-this.unary(live));
     if (this.eat('+')) return this.unary(live);
@@ -197,18 +275,20 @@ class Evaluation {
     return this.primary(live);
   }
 
-  /** Past a name: bash sees what follows before it asks for the value. */
-  private named(name: string): void {
-    if (!this.bash) return;
-    if (this.rest.startsWith('['))
-      throw new NotImplementedError('shell.array', `\`${name}[\`: arrays are not supported yet`);
-    if (/^[^\w\s()+\-*/%<>=!&|^~?:,]/u.test(this.rest))
+  /** Past a name and its subscript: bash sees what follows before it asks for the value. */
+  private named(): void {
+    if (this.bash && /^[^\w\s()+\-*/%<>=!&|^~?:,]/u.test(this.rest))
       this.fail('arithmetic syntax error: invalid arithmetic operator');
   }
 
-  private step(name: string, op: string, from = this.value(name)): bigint {
+  private step(
+    name: string,
+    op: string,
+    index: bigint | undefined,
+    from = this.value(name, index),
+  ): bigint {
     const value = wrap(from + (op === '++' ? 1n : -1n));
-    this.variables.set(name, String(value));
+    this.variables.set(name, String(value), index, this.written);
     return value;
   }
 
@@ -230,23 +310,30 @@ class Evaluation {
     if (name === undefined)
       this.fail(this.bash ? 'arithmetic syntax error: operand expected' : 'expecting primary');
     this.advance(name.length);
-    this.named(name);
+    const index = this.subscript(live, name);
+    this.named();
     if (!live) {
       if (this.bash && !this.eat('++')) this.eat('--');
       return 0n;
     }
-    const value = this.value(name);
+    if (index === EMPTY) {
+      this.variables.get(name, EMPTY);
+      const step = ['++', '--'].find((each) => this.rest.startsWith(each));
+      if (step) this.advance(2);
+      return step ? this.noName(name) : 0n;
+    }
+    const value = this.value(name, index);
     // `x--1` reads as a step, then `1` has no operator.
     const op = this.bash && ['++', '--'].find((each) => this.rest.startsWith(each));
     if (op) {
       this.advance(2);
-      this.step(name, op, value);
+      this.step(name, op, index, value);
     }
     return value;
   }
 
-  private value(name: string): bigint {
-    const text = this.variables.get(name) ?? '';
+  private value(name: string, index?: bigint): bigint {
+    const text = this.variables.get(name, index) ?? '';
     if (/^\s*$/u.test(text)) return 0n;
     if (this.bash) {
       // An expression itself.

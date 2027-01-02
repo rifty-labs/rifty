@@ -36,6 +36,7 @@ export const OPERATORS: Readonly<Record<Dialect, ReadonlySet<string>>> = {
 };
 /** Their operands are assignments too. */
 const DECLARES = names('export local declare typeset readonly');
+const BASH_ASSIGNS = /^[a-zA-Z_]\w*(?:\[.*?\])?\+?=/su;
 const endings = names('in then elif else fi do done esac }');
 /** What ends a list, its own or an outer one's. */
 const closes = names('then elif else fi do done esac } ) ;;');
@@ -257,6 +258,7 @@ class Parser extends WordSyntax {
   }
   protected substitution(): Program {
     this.substituting++;
+    this.place = 'command';
     // The bodies asked for before it start after it, at the next newline outside.
     const outer = this.heredocs.splice(0);
     const body = this.list([')'], true);
@@ -406,9 +408,12 @@ class Parser extends WordSyntax {
     const redirects: Redirect[] = [];
     if (COMPOUND[this.dialect].has(t.raw)) this.gap('compound', t.raw, t.at);
     if (this.dialect === 'bash' && this.eat('[[')) {
+      // Its words are no assignments: `a[` is read as any word.
+      this.place = 'operand';
       const test = this.condition();
       const at = this.ended;
       this.need(']]');
+      this.place = 'command';
       return { kind: 'condition', test, at, redirects: this.redirects() };
     }
     if (this.eat('if')) {
@@ -437,6 +442,8 @@ class Parser extends WordSyntax {
       return this.definition(name);
     }
     if (this.eat('case')) {
+      // Its subject and patterns are no assignments: `a[` there is any word's.
+      this.place = 'operand';
       const subject = this.readWord();
       this.lines();
       this.need('in');
@@ -447,6 +454,7 @@ class Parser extends WordSyntax {
         const patterns = [this.casePattern()];
         while (this.eat('|')) patterns.push(this.casePattern());
         this.need(')');
+        this.place = 'command';
         const body = this.list([';;', ';&', ';;&', 'esac'], true);
         const end = [';;', ';&', ';;&'].find((each) => this.eat(each)) as Arm['end'] | undefined;
         arms.push({ patterns, body, end: end ?? ';;' });
@@ -454,8 +462,10 @@ class Parser extends WordSyntax {
           this.need('esac');
           break;
         }
+        this.place = 'operand';
         this.lines();
       }
+      this.place = 'command';
       return { kind: 'case', subject, arms, redirects: this.redirects() };
     }
     if (this.eat('(')) {
@@ -476,11 +486,12 @@ class Parser extends WordSyntax {
     const assignments: Word[] = [];
     const words: Word[] = [];
     for (;;) {
+      this.place = words.length ? 'operand' : 'command';
       const token = this.peek();
       if ('parts' in token) {
         this.take();
-        if (bash) this.bashWord(token, !words.length || DECLARES.has(words[0]!.raw));
-        if (!words.length && (bash ? /^[a-zA-Z_]\w*\+?=/u : /^[a-zA-Z_]\w*=/u).test(token.raw))
+        if (bash) this.bashWord(token, words[0]?.raw);
+        if (!words.length && (bash ? BASH_ASSIGNS : /^[a-zA-Z_]\w*=/u).test(token.raw))
           assignments.push(token);
         else {
           if (!words.length) this.commands.add(token.at);
@@ -488,6 +499,7 @@ class Parser extends WordSyntax {
         }
       } else if (!this.redirect(redirects)) break;
     }
+    this.place = 'command';
     if (!words.length && !assignments.length && !redirects.length) this.unexpected();
     const first = words[0];
     if (first) {
@@ -555,8 +567,9 @@ class Parser extends WordSyntax {
       const operand = this.operand();
       if (first.raw === '-v') {
         const name = writtenText(operand);
-        if (/^[a-zA-Z_]\w*\[.+\]$/su.test(name)) this.gap('array', `-v ${operand.raw}`, operand.at);
-        if (/^\w+$/u.test(name)) this.special(name, `-v ${name}`, operand.at, true);
+        const array = /^([a-zA-Z_]\w*)\[.+\]$/su.exec(name)?.[1];
+        if (array) this.special(array, `-v ${name}`, operand.at, true);
+        else if (/^\w+$/u.test(name)) this.special(name, `-v ${name}`, operand.at, true);
       }
       return { kind: 'test', op: first.raw, operand };
     }
@@ -570,7 +583,7 @@ class Parser extends WordSyntax {
     if (!['==', '!=', '='].includes(op)) {
       const right = this.operand();
       if (/^-(?:eq|ne|lt|le|gt|ge)$/u.test(op))
-        for (const side of [first, right]) this.noElement(side, first.at, true);
+        for (const side of [first, right]) this.checkNames(side, first.at, true);
       return { kind: 'test', op, operand: first, right };
     }
     this.blanks();
@@ -602,6 +615,7 @@ class Parser extends WordSyntax {
   }
 
   private forLoop(): Command {
+    this.place = 'operand';
     if (this.dialect === 'bash' && this.peek().raw === '(' && this.char === '(')
       return this.countedLoop();
     const { raw: name, at } = this.readWord();
@@ -616,6 +630,7 @@ class Parser extends WordSyntax {
       while ('parts' in this.peek()) words.push(this.readWord());
       if (!this.eat(';') && !this.eat('\n')) this.unexpected();
     } else this.eat(';');
+    this.place = 'command';
     this.lines();
     const body = this.loopBody();
     return {
@@ -629,6 +644,7 @@ class Parser extends WordSyntax {
   }
   /** bash's `for ((init; test; step))`. */
   private countedLoop(): Command {
+    this.place = 'command';
     this.take();
     this.i++;
     const expression = (end: ';' | ')'): Word => {
@@ -641,7 +657,7 @@ class Parser extends WordSyntax {
           this.line(this.i),
         );
       this.i++;
-      return this.noElement(read, read.at);
+      return this.checkNames(read, read.at);
     };
     const [init, test, step] = [expression(';'), expression(';'), expression(')')];
     if (this.char !== ')') this.unexpected('', { at: this.i, raw: '((' });
@@ -659,13 +675,38 @@ class Parser extends WordSyntax {
   }
 
   /** Words bash reads as more than a word: an array, `{fd}>`. The word's end is the read position. */
-  private bashWord({ raw, at }: Word, leads: boolean): void {
-    if (
-      leads &&
-      (/^[a-zA-Z_]\w*\[.*\]\+?=/su.test(raw) ||
-        (/^[a-zA-Z_]\w*\+?=$/u.test(raw) && this.char === '('))
-    )
-      this.gap('array', raw, at);
+  private bashWord(token: Word, command?: string): void {
+    const { raw, at } = token;
+    if (!command || DECLARES.has(command)) {
+      const member = /^[a-zA-Z_]\w*\[.*\]\+?=/su.test(raw);
+      if (member) {
+        // `local a[0]=x`, `a[@]=x`: not this shell's yet.
+        if (command || /^\w+\[[@*]\]/u.test(raw)) this.gap('array', raw, at);
+        this.subscript(token);
+      }
+      if ((member ? /=$/u : /^[a-zA-Z_]\w*\+?=$/u).test(raw) && this.char === '(') {
+        if (command) this.gap('array', raw, at);
+        this.i++;
+        token.elements = [];
+        try {
+          for (;;) {
+            this.place = 'element';
+            this.lines();
+            if (this.peek().raw === '') this.unterminated('', ')', at);
+            if (this.eat(')')) break;
+            const element = this.readWord();
+            if (/^\[.*\]\+?=/su.test(element.raw)) this.subscript(element);
+            token.elements.push(element);
+          }
+        } catch (error) {
+          if (error instanceof ScriptSyntaxError) error.status = 1;
+          throw error;
+        }
+        token.raw = this.source.slice(at, this.i);
+        // bash reads `a=(x)y` as one word, the text `(x)y`.
+        if (this.char && !/[ \t\n;|&<>()]/u.test(this.char)) this.gap('array', token.raw, at);
+      }
+    }
     if (/^\{[a-zA-Z_]\w*\}$/u.test(raw) && /[<>]/u.test(this.char)) this.gap('fd', raw, at);
   }
 

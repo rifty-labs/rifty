@@ -162,9 +162,9 @@ export function missingOption(
   const { runs, lacks } = spec(name, bash);
   const found = options.find(({ letter }) => letter !== ':' && lacks.includes(letter));
   if (found) return `${name} ${found.on ? '-' : '+'}${found.letter}`;
-  // No arrays (`shell.array`): an element is no variable's name.
+  // read and local take no element yet.
   const element = args.slice(rest).find((word) => word && /^[a-zA-Z_]\w*\[/u.test(word));
-  if (bash && element && ['read', 'unset', 'local'].includes(name)) return `${name} ${element}`;
+  if (bash && element && ['read', 'local'].includes(name)) return `${name} ${element}`;
   // Lists the exported variables, the function's own in bash.
   const lists = (name === 'export' || (name === 'local' && bash)) && rest >= args.length;
   return lists && options.every(({ letter }) => runs.includes(letter)) ? name : undefined;

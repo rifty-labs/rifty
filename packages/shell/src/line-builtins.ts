@@ -99,7 +99,7 @@ const exportCommand: Builtin = (call, { bash }) => {
   return status;
 };
 
-const unset: Builtin = (call, { bash }) => {
+const unset: Builtin = async (call, { bash }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
   let status = 0;
@@ -109,7 +109,9 @@ const unset: Builtin = (call, { bash }) => {
       throw new Exit(2, false);
     }
     const { state } = call;
+    const element = bash && /^([a-zA-Z_]\w*)\[(.+)\]$/su.exec(name);
     if (parsed.flags.has('f')) state.functions.delete(name);
+    else if (element) status = Math.max(status, await unsetElement(call, element[1]!, element[2]!));
     else if (state.readonly.has(name)) {
       call.report(`unset: ${name}: cannot unset: readonly variable`);
       status = 1;
@@ -122,6 +124,34 @@ const unset: Builtin = (call, { bash }) => {
   }
   return status;
 };
+
+/** bash's `unset 'a[i]'`: a scalar is element 0; `a[@]` is the whole array. */
+async function unsetElement({ state, report, index }: Call, name: string, sub: string) {
+  if (state.readonly.has(name)) {
+    report(`unset: ${name}: cannot unset: readonly variable`);
+    return 1;
+  }
+  // No such name: bash reads no subscript.
+  if (!state.has(name)) return 0;
+  if (sub === '@' || sub === '*') {
+    if (state.isArray(name)) {
+      state.unset(name);
+      return 0;
+    }
+    report(`unset: ${name}: not an array variable`);
+    return 1;
+  }
+  const n = await index(sub);
+  if (!state.isArray(name)) {
+    if (n === 0n) state.unset(name);
+    else if (state.has(name)) report(`unset: ${name}: not an array variable`);
+    return n !== 0n && state.has(name) ? 1 : 0;
+  }
+  const i = state.index(name, n);
+  if (i >= 0n) state.unsetElement(name, i);
+  else report(`unset: [${sub}]: bad array subscript`);
+  return i >= 0n ? 0 : 1;
+}
 
 const set: Builtin = ({ args, state, report, fds }, { bash }) => {
   const { options, rest } = setLetters(args);

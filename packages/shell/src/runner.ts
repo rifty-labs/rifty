@@ -14,6 +14,7 @@ import { exactExit } from './exit-status.ts';
 import { BASH_ASSIGNMENT, Expansion, type Reading } from './expansion.ts';
 import { type Fd, type Fds, keep, loneInput, loneOutput, pipe, writerOf } from './fds.ts';
 import { RedirectFailed, Redirects } from './redirects.ts';
+import { assignArray, runCase } from './runner-parts.ts';
 import {
   type Command,
   type Program,
@@ -36,7 +37,7 @@ const DEEPEST = 5000;
 type Parsed = ReturnType<NonNullable<RunnerHost['parse']>>;
 
 export class Runner {
-  private readonly bash: boolean;
+  readonly bash: boolean;
   private lastProgram?: Command;
   /** What a `[[ … ]]` reads with (bash-condition.ts). */
   readonly expansion: Expansion;
@@ -51,8 +52,18 @@ export class Runner {
     private readonly clock = { turned: now() },
   ) {
     this.bash = host.dialect === 'bash';
+    const parse = (text: string, { fds, at }: Reading) => {
+      try {
+        return host.parsePrompt!(text);
+      } catch (error) {
+        if (!(error instanceof ScriptSyntaxError)) throw error;
+        this.report(fds, at, reason(error));
+        throw new Exit(2, false);
+      }
+    };
     this.expansion = new Expansion({
       ...host,
+      parse,
       place: (name, { state, at }) => {
         if (name === 'LINENO') return String(this.line(at));
         if (name === 'FUNCNAME') return state.running;
@@ -66,16 +77,12 @@ export class Runner {
         this.report(fds, at, message);
         throw new Exit(status, false);
       },
+      warn: (message, { state, fds, at }, failed) => {
+        this.report(fds, at, message);
+        if (failed && state.errexit && !state.tested) throw new Exit(1, false);
+      },
     });
-    this.xtrace = new Xtrace(host.dialect, this.expansion, (text, { fds, at }) => {
-      try {
-        return host.parsePrompt!(text);
-      } catch (error) {
-        if (!(error instanceof ScriptSyntaxError)) throw error;
-        this.report(fds, at, reason(error));
-        throw new Exit(2, false);
-      }
-    });
+    this.xtrace = new Xtrace(host.dialect, this.expansion, parse);
     this.redirects = new Redirects(host, this.expansion, (...told) => this.report(...told));
   }
 
@@ -93,7 +100,7 @@ export class Runner {
   }
 
   /** The shell's own diagnostic. */
-  private report(fds: Fds, at: number, message: string, source = this.source): void {
+  report(fds: Fds, at: number, message: string, source = this.source): void {
     writerOf(fds, 2).write(`${this.where(this.line(at), source)}${message}\n`);
   }
 
@@ -391,7 +398,7 @@ export class Runner {
       const from = { state, fds: own, at: command.at };
       const tell = (message: string) => this.report(own, from.at, message);
       state.status = await condition(command.test, from, this, tell);
-    } else if (command.kind === 'case') await this.case(command, state, own, main);
+    } else if (command.kind === 'case') await runCase(this, command, state, own, main);
   }
 
   /** `((…))`; `undefined`: an error, its diagnostic written. */
@@ -403,45 +410,13 @@ export class Runner {
     } catch (error) {
       const unassignable = error instanceof Unassignable;
       if (!unassignable && !(error instanceof ArithmeticError)) throw error;
-      this.report(from.fds, from.at, `${unassignable ? '' : '((: '}${error.message}`);
+      // A subscript's fault ends the shell, as `$((…))`'s.
+      const fatal = !unassignable && error.fatal;
+      this.report(from.fds, from.at, `${unassignable || fatal ? '' : '((: '}${error.message}`);
+      if (fatal) throw new Exit(1, false);
       from.state.status = 1;
       return undefined;
     }
-  }
-
-  private async case(
-    command: Extract<Command, { kind: 'case' }>,
-    state: State,
-    fds: Fds,
-    main: boolean,
-  ): Promise<void> {
-    const track = { status: 0 };
-    if (this.bash)
-      await this.xtrace.line(`case ${command.subject.raw} in`, {
-        state,
-        fds,
-        at: command.subject.at,
-      });
-    const subject = await this.expansion.text(command.subject, {
-      ...{ state, fds, at: command.subject.at, track },
-    });
-    const matched = async (patterns: readonly Word[]): Promise<boolean> => {
-      for (const pattern of patterns)
-        if (await this.expansion.matches(subject, pattern, { state, fds, at: pattern.at }))
-          return true;
-      return false;
-    };
-    // Of the last body run; `$?` in a pattern or a body is the last command's.
-    let result: ProcessExit = { code: 0, signal: null };
-    let falls = false;
-    for (const { patterns, body, end } of command.arms) {
-      if (!falls && !(await matched(patterns))) continue;
-      await this.list(body, state, fds, main);
-      result = body.length > 0 ? state.exit : { code: 0, signal: null };
-      if (end === ';;') break;
-      falls = end === ';&';
-    }
-    state.exit = result;
   }
 
   /** Builtins alone never leave the microtask queue: Ctrl+C could not arrive. */
@@ -553,6 +528,11 @@ export class Runner {
     }
     try {
       for (const word of command.assignments) {
+        if (word.elements || /^\w+\[/u.test(word.raw)) {
+          const key = await assignArray(this, word, name, scope, { ...from, fds: redirected });
+          if (key) names.add(key);
+          continue;
+        }
         const [, key, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
         // Its value is not read.
         if (scope !== state && scope.readonly.has(key!)) {
@@ -597,6 +577,7 @@ export class Runner {
       const source = this.bash ? this.source : { text };
       const report = (message: string): void => this.report(on, at, message, source);
       const value = (each: string) => this.expansion.value(each, { state, at });
+      const index = (text: string) => this.expansion.subscript(text, { state, fds: on, at });
       const evaluate = (source: Source): Promise<void> =>
         this.evaluate(source, state, on, at, main);
       const named =
@@ -606,7 +587,7 @@ export class Runner {
       const where = named ? this.where(this.line(at)) : '';
       return {
         ...{ name: name!, args, state, fds: on, assigned, env, search, where },
-        ...{ report, evaluate, value, keep: () => keep(fds, on) },
+        ...{ report, evaluate, value, index, keep: () => keep(fds, on) },
       };
     };
     const whole = input && (await this.whole(input, state, callOn, at));
@@ -697,7 +678,7 @@ export class Runner {
       const label = at === 'exit trap' ? 'exit trap: ' : evals ? 'eval: ' : '';
       this.on(source).misread(error, label, fds);
       if (!this.bash) throw new Exit(2, false);
-      state.status = 2;
+      state.status = error.status;
       return;
     }
     const { program, warnings } = parsed;
