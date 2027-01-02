@@ -19,20 +19,14 @@ export function refuseKept(
 ): void {
   const given = name === 'OPTERR' || (!program && GIVEN.test(name));
   if (KEPT.test(name) || (!gone && (LOSES.test(name) || (value === undefined && given))))
-    throw new NotImplementedError(
-      'shell.special-parameter',
-      `\`${name}\`: bash keeps this variable itself, rifty does not yet — use a name of your own, or a node script`,
-    );
+    keptByBash(name);
 }
 
-/**
- * In an expression's text: those rifty never has a value of, before anything runs. Where `source`
- * itself unsets one it is known when it is reached.
- */
-export function refuseWritten(name: string, source: string): void {
-  if (!/^(?:BASH_(?:MONOSECONDS|VERSINFO)|GROUPS)$/u.test(name)) return;
-  if (!new RegExp(`\\b(?:unset|local)\\b[^;\\n]*\\b${name}\\b`, 'u').test(source))
-    refuseKept(name, undefined);
+export function keptByBash(name: string): never {
+  throw new NotImplementedError(
+    'shell.special-parameter',
+    `\`${name}\`: bash keeps this variable itself, rifty does not yet — use a name of your own, or a node script`,
+  );
 }
 
 /** Each of them, until `unset` or a command's own assignment makes it an ordinary variable. */

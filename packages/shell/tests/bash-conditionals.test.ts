@@ -340,14 +340,6 @@ const REFUSED: readonly Refusal[] = [
   ['[[ -v "x"[0] ]]; echo $?', 'shell.array'],
   ['[[ 1 -eq x"[0]" ]]; echo $?', 'shell.array'],
   ['[[ P"PID" -eq 1 ]]; echo $?', 'shell.special-parameter'],
-  ['[[ $PPID -gt 0 ]]; echo $?', 'shell.special-parameter'],
-  ['[[ 0 -lt "${BASH_SUBSHELL}" ]]; echo $?', 'shell.special-parameter'],
-  // `((…))` and `$((…))` too: each counted as 0.
-  ...['BASH_MONOSECONDS', 'GROUPS'].flatMap((name) =>
-    [`[[ ${name} -gt 0 ]]`, `[[ $${name} -gt 0 ]]`, `((${name} > 0))`, `: $(($${name} + 1))`].map(
-      (line) => [`${line}; echo $?`, 'shell.special-parameter'] as const,
-    ),
-  ),
 ];
 /**
  * A name bash keeps itself, in an expression after an assignment or an `unset` bash does not take:
@@ -537,19 +529,68 @@ it('BASH_LINENO in an expression: 0 at the top, refused in a function and a sour
   const fileSystem = new MemoryFsSync();
   fileSystem.loadFixture({ '/work/l.sh': 'n=BASH_LINENO; [[ n -gt 0 ]]' });
   const sh = new Shell({ cwd: '/work', fileSystem, env: ENV });
-  expect(await sh.run('n=BASH_LINENO; [[ n -eq 0 ]]')).toMatchObject({ exitCode: 0 });
+  expect(await sh.run('n=BASH_LINENO; [[ n -eq 0 ]]; RANDOM=BASH_LINENO')).toMatchObject({
+    exitCode: 0,
+  });
+  await expect(sh.run('[[ -v $n ]]')).rejects.toMatchObject({ feature: 'shell.special-parameter' });
   for (const line of ['f() { [[ n -gt 0 ]]; }; f', '. ./l.sh'])
     await expect(sh.run(line)).rejects.toMatchObject({ feature: 'shell.special-parameter' });
 });
 
-it.each('BASHPID BASH_SUBSHELL COLUMNS GROUPS OPTIND PIPESTATUS PPID SHLVL UID'.split(' '))(
-  'a terminal refuses $%s in an arithmetic operand: it would count as 0',
-  async (name) => {
+/** What `bash --norc -i` holds and a terminal here does not. */
+const MISSING =
+  'BASH BASHPID BASH_SUBSHELL BASH_VERSION COLUMNS GROUPS HISTCMD HISTFILE HISTFILESIZE HISTSIZE HOSTNAME HOSTTYPE LINES MACHTYPE MAILCHECK OPTIND PIPESTATUS PPID PS1 PS2 SHELL SHLVL TERM UID'.split(
+    ' ',
+  );
+it.each(MISSING)(
+  'a terminal refuses %s in an arithmetic operand: it would count as 0',
+  async (n) => {
     const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV });
-    for (const line of [`[[ $${name} -gt 0 ]]`, `[[ 0 -lt "\${${name}}" ]]`])
-      await expect(sh.run(line)).rejects.toMatchObject({ feature: 'shell.special-parameter' });
+    const read = [`$${n}`, `"$${n}"`, `\${${n}%%.*}`, `\${${n}:0:1}`, `\${${n}/.*}`, `\${#${n}}`];
+    for (const line of [...read.map((each) => `[[ ${each} -gt 0 ]]`), `[[ 1+$${n} -eq 1 ]]`])
+      await expect(sh.run(line), line).rejects.toMatchObject({
+        feature: 'shell.special-parameter',
+      });
+    // As text it is empty, declared; given a value or unset by the line it is the line's own.
+    const own = `{ [[ -z $${n} && $${n} == "" ]] && echo empty; }`;
+    expect(await sh.run(own)).toMatchObject({ stdout: 'empty\n', exitCode: 0 });
   },
 );
+it('a name unset by the line is 0 in an operand, a given one its value', async () => {
+  const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV });
+  const line = 'BASH_VERSION=4.2; [[ ${BASH_VERSION%%.*} -eq 4 ]]; echo $?; unset BASH_VERSION';
+  expect(await sh.run(`${line}; [[ $BASH_VERSION -eq 0 ]]; echo $?`)).toMatchObject({
+    stdout: '0\n0\n',
+  });
+});
+
+describe('a name bash keeps itself, in an expression no one reaches', () => {
+  const lib = 'echo x > top\nok() { echo ok; }\nneed() { (( BASH_VERSINFO >= 4 )) || return 1; }\n';
+  const shell = (): Shell => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.loadFixture({ '/work/lib.sh': lib });
+    return new Shell({ cwd: '/work', fileSystem, env: ENV });
+  };
+  it.each([
+    ['. ./lib.sh; ok', 'ok\n', 'need'],
+    ['if false; then (( BASH_VERSINFO >= 4 )); fi; echo on', 'on\n', '(( BASH_VERSINFO >= 4 ))'],
+    ['f() { ((BASH_VERSINFO >= 4)) && echo new; }; echo defined', 'defined\n', 'f'],
+    ['g() { (( GROUPS == 0 )); }; echo defined', 'defined\n', 'g'],
+  ])('a terminal runs %s, and refuses the call', async (line, stdout, call) => {
+    const sh = shell();
+    expect(await sh.run(line)).toMatchObject({ stdout, stderr: '', exitCode: 0 });
+    await expect(sh.run(call)).rejects.toMatchObject({ feature: 'shell.special-parameter' });
+  });
+  it('`unset` in one line holds in the next, in a sourced file and in a seed', async () => {
+    const sh = shell();
+    await sh.run('unset GROUPS; GROUPS=5');
+    expect(await sh.run('echo $((GROUPS))')).toMatchObject({ stdout: '5\n' });
+    expect(await sh.run("eval 'echo $((GROUPS))'; RANDOM=GROUPS")).toMatchObject({
+      stdout: '5\n',
+      exitCode: 0,
+    });
+  });
+});
 
 it('sh: [[ is a command name, as dash', async () => {
   const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV, shName: 'sh' });

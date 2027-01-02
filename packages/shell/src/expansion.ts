@@ -4,7 +4,8 @@
  */
 import type { FsSync } from '@riftydev/vfs';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
-import { refuseKept } from './bash-variables.ts';
+import { unknownBashVariable } from './bash-program.ts';
+import { keptByBash, refuseKept } from './bash-variables.ts';
 import { expandBraces } from './brace-expand.ts';
 import type { Fds } from './fds.ts';
 import { type Field, expandGlob } from './glob-expand.ts';
@@ -31,8 +32,8 @@ export interface Reading {
   readonly at: number;
   /** Set by a substitution. */
   readonly track?: { status: number };
-  /** In an expression. */
-  readonly sum?: true;
+  /** In an expression; `test`: an operand of `[[ … -eq … ]]`. */
+  readonly sum?: true | 'test';
 }
 
 export interface ExpansionHost {
@@ -155,7 +156,7 @@ export class Expansion {
     return evaluate(text, this.bash, {
       get: (name) => {
         const value = this.value(name, from);
-        this.lacks(name, value, from.state);
+        this.lacks(name, value, from);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
       },
@@ -214,7 +215,7 @@ export class Expansion {
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     // `${COLUMNS:-80}` has its answer.
     const asks = op?.kind === 'default' && /^(?:COLUMNS|LINES)$/u.test(name);
-    if (from.sum && !list && !asks) this.lacks(name, value, state);
+    if (from.sum && !list && !asks) this.lacks(name, value, from);
     if (op?.kind === 'default') {
       const text = list ? list.join(joint(name === '*')) : value;
       const set = list ? list.length > 0 : value !== undefined;
@@ -365,10 +366,14 @@ export class Expansion {
   }
 
   /** Asked for in an expression. */
-  private lacks(name: string, value: string | undefined, state: State): void {
+  private lacks(name: string, value: string | undefined, { state, sum }: Reading): void {
     if (!this.bash || PLACE.test(name)) return;
-    const gone = name === 'BASH_LINENO' ? state.returns === 0 : state.gone(name);
-    refuseKept(name, value, this.host.bashProgram, gone);
+    const { bashProgram } = this.host;
+    const gone = state.zero(name);
+    // `[[ ${BASH_VERSION%%.*} -lt 4 ]]`: no value of bash's here, and an empty one reads as 0.
+    if (sum === 'test' && value === undefined && !gone && unknownBashVariable(name, !bashProgram))
+      keptByBash(name);
+    refuseKept(name, value, bashProgram, gone);
   }
 
   /** `undefined`: unset. */

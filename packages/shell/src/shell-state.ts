@@ -367,7 +367,7 @@ export class State {
       const variables = {
         get: (from: string) => {
           const number = this.get(from);
-          refuseKept(from, number);
+          refuseKept(from, number, false, this.zero(from));
           return number;
         },
         set: (to: string, text: string) => this.assign(to, text),
@@ -455,6 +455,11 @@ export class State {
     const own = this.upTo(({ assigned, hidden }) => !assigned && hidden.has(name));
     // bash takes no `local GROUPS`.
     return this.dropped.has(name) || (own.length > 0 && name !== 'GROUPS');
+  }
+
+  /** In an expression it is 0 to bash too. */
+  zero(name: string): boolean {
+    return name === 'BASH_LINENO' ? this.returns === 0 : this.gone(name);
   }
 
   private restore(hidden: Iterable<readonly [string, Variable]>): void {

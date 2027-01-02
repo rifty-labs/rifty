@@ -48,10 +48,16 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-dev-stdout-reopens`.
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
   `differs-glob-after-substitution`.
-- **Bash's other own variables** (`$PPID`, `$SHLVL`, `$HOSTNAME`, `$BASH_VERSION`, `$PS1`; `$OPTERR`, `$HISTCMD`,
-  `$BASH_MONOSECONDS` and `$TERM`, `$SHELL` the environment lacks in `bash -c` too) are empty, `[ -v PPID ]` is false;
-  in an expression, where that would be a wrong number, a named refusal (`shell.special-parameter`)
-  when reached, but for a terminal's `MAILCHECK`, `HISTSIZE`, `HISTFILESIZE` and `HISTCMD`, which count as 0;
+- **Bash's other own variables** are empty as text (`[[ -z $BASH_VERSION ]]` is true) and `[ -v PPID ]` is false. At
+  the terminal: `_`, `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ARGC`, `BASH_ARGV0`, `BASH_COMMAND`,
+  `BASH_EXECUTION_STRING`, `BASH_LOADABLES_PATH`, `BASH_MONOSECONDS`, `BASH_SUBSHELL`, `BASH_VERSINFO`,
+  `BASH_VERSION`, `COMP_WORDBREAKS`, `DIRSTACK`, `EPOCHREALTIME`, `GROUPS`, `HISTCMD`, `HISTFILE`,
+  `HISTFILESIZE`, `HISTSIZE`, `HOSTNAME`, `HOSTTYPE`, `MACHTYPE`, `MAILCHECK`, `OPTERR`, `OPTIND`, `PIPESTATUS`,
+  `PPID`, `PS1`, `PS2`, `SHELLOPTS`, `SHLVL`, `SRANDOM`, and `SHELL`, `TERM`, `COLUMNS`, `LINES` the environment
+  lacks; in `bash -c` and a bash file `BASH_LOADABLES_PATH`, `BASH_MONOSECONDS`, `COMP_WORDBREAKS`, `HISTCMD`,
+  `OPTERR`, and `SHELL`, `TERM` the same way. An arithmetic operand of `[[ … ]]` refuses each by name when it is
+  reached (`shell.special-parameter`), `((…))` and `$((…))` those that are numbers, but for a terminal's
+  `MAILCHECK`, `HISTSIZE`, `HISTFILESIZE` and `HISTCMD`, which count as 0;
   `~+`, `~-` and `~user` stay text. `differs-shell-variables`.
 - **Assigning a name bash keeps to itself** makes an ordinary variable: `SHELLOPTS=3`, `BASHOPTS=3` (bash:
   readonly, the line ends), `BASH_ARGC=3`, `BASH_ARGV=3`, `BASH_LINENO=3`, `_=3` (bash: no effect).

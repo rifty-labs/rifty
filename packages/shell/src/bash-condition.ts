@@ -63,7 +63,7 @@ export async function condition(
     const { op, operand, right } = node;
     const sum = /^-(?:eq|ne|lt|le|gt|ge)$/u.test(op);
     // `$PPID -eq 1`: refused as in `((…))`, where rifty has no value it would count as 0.
-    const reading: Reading = sum ? { ...from, sum } : from;
+    const reading: Reading = sum ? { ...from, sum: 'test' } : from;
     const { value: left } = await expand.operandOf(operand, reading);
     const tell = (...parts: string[]) =>
       trace.line(`[[ ${inverted ? '! ' : ''}${parts.map((p) => p || "''").join(' ')} ]]`, from);
@@ -83,7 +83,7 @@ export async function condition(
     if (state.xtrace) await tell(left, op, value);
     return answer(() => {
       if (!sum) return binary(left, op, value, context);
-      const [a, b] = [expand.integer(left, from), expand.integer(value, from)];
+      const [a, b] = [expand.integer(left, reading), expand.integer(value, reading)];
       return binary(String(a), op, String(b), context);
     });
   }
