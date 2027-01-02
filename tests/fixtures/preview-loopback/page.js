@@ -101,7 +101,7 @@
   await row('sub-localhost', () => asked(`http://foo.localhost:${B}/api?k=sub-localhost`));
   await row('own', () => asked('/api?k=own'));
   await row('own-origin', () =>
-    asked(`http://localhost:${A}/api?k=own-origin`, { referrerPolicy: 'origin' }),
+    asked(`http://localhost:${A}/api?k=own-origin`, { referrerPolicy: 'strict-origin' }),
   );
   // Not told by `k`: Chromium asks again over a connection it had.
   await row('drop', () => asked(`${b}/drop`));

@@ -864,6 +864,29 @@ describe('a request of the program at 5173 to another loopback port', () => {
     }
   });
 
+  it.each(['closed', "another tab's too"])(
+    "fails where the page's own port is %s: whose page it is, nobody says",
+    async (own) => {
+      const shell = host();
+      const other = host('other');
+      const sw = install([shell, other, page('guest', 'http://x/preview/5173/')]);
+      sw.ready(shell, [5173, 3000]);
+      if (own === 'closed')
+        sw.send(
+          {
+            type: SW_PREVIEW_GOODBYE,
+            frameVersion: SW_FRAME_VERSION,
+            routingVersion: SW_ROUTING_VERSION,
+            ports: [5173],
+          },
+          shell,
+        );
+      else sw.ready(other, [5173]);
+      const answer = await sw.fetchEvent('http://localhost:3000/api', byGuest);
+      expect(answer?.type).toBe('error');
+    },
+  );
+
   it("is the browser's own where no window names the port: the service worker leaves it alone", async () => {
     const sw = tabs();
     // For its first two seconds it does not know yet.
