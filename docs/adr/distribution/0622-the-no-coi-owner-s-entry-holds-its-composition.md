@@ -516,3 +516,14 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   report's method, snapshot · memory): 20 / 33 / 11 files as base (without zlib 20 / 32 / 11), before ready
   −11 / −5, until built −17 / −18, child +20 / +4. Packed: `main`, `sw`, `generic` equal, toolchain −11 /
   +6 (167,906 / 58,722), + runner −17 / −1 (598,792 of 608,000 gzip).
+- 2026-12-29 — the service worker's parts stated by what is installed. `installSyncFsInterceptor` took them as a
+  list (2026-12-26 above) nothing compared with the installed parts: a list with `'preview'` and no routing, or no
+  list, gave a page whose `startBin` ran, `toolchain.dev-hmr` `working`, and `/preview/<port>/` answered by the
+  host's server; the reverse refused a working preview. Now `createPreviewInterceptor` marks the scope it listens
+  on (`ROUTES_PREVIEW`, cleared by its teardown) and the handshake reads the mark as it answers; a host lists
+  nothing. A registered symbol, not module state: a host may take one part from the package root and one from
+  `internal/*`, two graphs, two copies. Not a value handed from one part to the other: sync-fs listens first
+  (ADR-0690), preview routing is installed after it.
+  Wire unchanged (`parts`). An answer without it still reads as routing: stock's older `sw.js` routes; a host's
+  own SW built on 0.15.0 without a list and without routing reads so too, until rebuilt. Left (map item 7): a SW
+  with neither part answers no handshake, and the page takes it for one that routes.

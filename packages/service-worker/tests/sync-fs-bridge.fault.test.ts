@@ -3,6 +3,7 @@
  * `ServiceWorkerRegistration` and `ServiceWorker` are absent browser APIs in Node.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createPreviewInterceptor, installPreviewInterceptor } from '../src/preview-bridge.ts';
 import { connectSyncFsBridge, installSyncFsInterceptor } from '../src/sync-fs-bridge.ts';
 
 const OPEN = 'rifty-sync-fs-open/v1';
@@ -145,6 +146,66 @@ describe("connectSyncFsBridge reads the SW's parts from the handshake's answer",
   it('refuses parts that are not a list of names', async () => {
     for (const parts of ['preview', [1], null])
       await expect(open({ parts })).rejects.toThrow('invalid child-process handshake');
+  });
+});
+
+describe('installSyncFsInterceptor states the parts installed on its scope', () => {
+  const composed = () =>
+    Object.assign(new EventTarget(), {
+      registration: { scope: 'https://h/' },
+      location: { href: 'https://h/sw.js', origin: 'https://h' },
+      caches: { open: async () => ({ match: async () => undefined, put: async () => {} }) },
+      clients: { matchAll: async () => [], get: async () => undefined },
+    }) as unknown as ServiceWorkerGlobalScope;
+  /** What the page reads from a real SW side's answer. */
+  const routes = async (scope: ServiceWorkerGlobalScope) => {
+    const active = {
+      postMessage: (data: unknown, ports: MessagePort[]) =>
+        scope.dispatchEvent(
+          Object.assign(new Event('message'), { data, ports, source: { id: 'page' } }),
+        ),
+    };
+    const bridge = await connectSyncFsBridge(
+      () => {},
+      container() as unknown as ServiceWorkerContainer,
+      { active } as unknown as ServiceWorkerRegistration,
+    );
+    bridge.dispose();
+    return bridge.routesPreview;
+  };
+
+  it('without preview routing the page is told there is none', async () => {
+    const scope = composed();
+    installSyncFsInterceptor(scope);
+    expect(await routes(scope)).toBe(false);
+  });
+
+  it.each([
+    ['createPreviewInterceptor', createPreviewInterceptor],
+    [
+      'installPreviewInterceptor',
+      (scope: ServiceWorkerGlobalScope) => {
+        const teardown = installPreviewInterceptor(scope);
+        return { teardown };
+      },
+    ],
+  ])('%s before or after it: preview, until its teardown', async (_name, install) => {
+    for (const previewFirst of [true, false]) {
+      const scope = composed();
+      if (!previewFirst) installSyncFsInterceptor(scope);
+      const preview = install(scope);
+      if (previewFirst) installSyncFsInterceptor(scope);
+      expect(await routes(scope)).toBe(true);
+      preview.teardown();
+      expect(await routes(scope)).toBe(false);
+    }
+  });
+
+  it('a list a host still hands (JS) does not count', async () => {
+    const scope = composed();
+    const install = installSyncFsInterceptor as (...args: unknown[]) => void;
+    install(scope, ['sync-fs', 'preview']);
+    expect(await routes(scope)).toBe(false);
   });
 });
 

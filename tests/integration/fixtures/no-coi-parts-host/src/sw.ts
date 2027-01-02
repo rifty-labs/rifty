@@ -6,5 +6,5 @@ import { installSyncFsInterceptor } from '@riftydev/service-worker/internal/sw-s
 
 declare const self: ServiceWorkerGlobalScope;
 
-installSyncFsInterceptor(self, ['sync-fs', 'preview']);
+installSyncFsInterceptor(self);
 installServiceWorkerLifecycle(self, installPreviewRouting(self));

@@ -14,5 +14,5 @@ import { installSyncFsInterceptor } from './sync-fs-bridge.ts';
 declare const self: ServiceWorkerGlobalScope;
 
 // First: preview routing can answer the first request of a client it does not know (ADR-0690).
-installSyncFsInterceptor(self, ['sync-fs', 'preview']);
+installSyncFsInterceptor(self);
 installServiceWorkerLifecycle(self, installPreviewRouting(self));
