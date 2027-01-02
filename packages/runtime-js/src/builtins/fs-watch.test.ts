@@ -920,6 +920,28 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
       }
       expect(thrown).toMatchObject({ code: 'ENOENT', syscall: 'watch' });
     });
+
+    // Declared (compat `fs.watch`): Node watches a missing tree silently. Without an answer to the stat
+    // and its repeat nobody knows that it is missing, so it throws, as a tree that is there.
+    it.each([
+      ['answered: a silent watcher, as Node', 1],
+      ['the repeat got no answer: the transport error', 2],
+    ] as const)('fs.watch of a missing path with `recursive`, %s', (_, unanswered) => {
+      const { error } = blockFor(unanswered);
+      let thrown: unknown;
+      const seen: unknown[] = [];
+      try {
+        open.push(
+          watch('/w/none', { recursive: true, interval: 100 }, (...told) => seen.push(told)),
+        );
+      } catch (caught) {
+        thrown = caught;
+      }
+      expect(thrown).toBe(unanswered === 2 ? error : undefined);
+      store.writeFileSync('/w/none', new Uint8Array(1));
+      vi.advanceTimersByTime(400);
+      expect(seen).toEqual([]);
+    });
   });
 
   it('a write between the watch and its first poll is reported', () => {

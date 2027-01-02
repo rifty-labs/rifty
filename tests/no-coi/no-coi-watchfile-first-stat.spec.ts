@@ -10,6 +10,8 @@ import { expect, test } from './fixtures/test.ts';
  * The same block at a child's `fs.watch` of a tree: the repeat's answer is what it watches, and an
  * entry made at once is told, Node's `rename new` (its first event). Without it the unanswered stat
  * was taken for a missing tree: a watcher that tells nothing.
+ * Blocked past the repeat too, a tree that is missing throws as one that is there: the declared
+ * difference from Node's silent watcher (compat `fs.watch`).
  */
 const WORKERS = [
   'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
@@ -18,12 +20,14 @@ const WORKERS = [
 ];
 // Halfway between the end of the first wait and the end of the repeat's.
 const BLOCK_MS = 1.5 * SYNC_FS_TIMEOUT_MS;
+// Past both, as `no-coi-blocked-owner.spec.ts`.
+const LONG_BLOCK_MS = 2 * SYNC_FS_TIMEOUT_MS + 5_000;
 // Ceilings, waited out only by a red run.
 const TOLD_WITHIN_MS = 60_000;
-const RUN_WITHIN_MS = BLOCK_MS + 2 * TOLD_WITHIN_MS;
+const RUN_WITHIN_MS = LONG_BLOCK_MS + 2 * TOLD_WITHIN_MS;
 // The root blocks in the turn it sends `go` in: no read after `go` is answered before the block ends.
 // The edit is in the watch's own turn, so no poll comes between them.
-const programOf = (watching: string, edit: string) => `
+const programOf = (watching: string, edit: string, blockMs = BLOCK_MS) => `
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -51,7 +55,7 @@ if (process.argv[2] === 'child') {
   child.stdout.once('data', () => {
     const blocked = Date.now();
     child.stdin.write('go');
-    for (; Date.now() - blocked < ${BLOCK_MS};);
+    for (; Date.now() - blocked < ${blockMs};);
     child.stdout.pipe(process.stdout);
   });
 }
@@ -73,6 +77,21 @@ const ROWS = [
       "fs.writeFileSync(path.join(__dirname, 'tree', 'new'), '1')",
     ),
     told: 'rename new',
+  },
+  {
+    title:
+      'the owner is blocked past the repeat at a child’s recursive fs.watch of a missing path: it throws',
+    program: programOf(
+      `try {
+      fs.watch(path.join(__dirname, 'none'), { recursive: true }, () => {});
+    } catch (error) {
+      took = Date.now() - asked;
+      return end(error.message);
+    }`,
+      '',
+      LONG_BLOCK_MS,
+    ),
+    told: 'child filesystem transport failed (504); mutation outcome unknown',
   },
 ];
 
