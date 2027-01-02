@@ -105,5 +105,5 @@ existing completion sequence remains the sole stale-edit guard.
 - 2027-01-02 — §Decision «two entry points … Execution, `which` … query this module» (B39): `which` and `command -v`
   have a third, `locate`: by the file's execute bit (the VFS has one since ADR-0596), as debianutils `which`,
   dash and bash, not by what a start finds — a file without its bit runs (bar a bash script) and `which` does not
-  name it; one whose interpreter is absent is named and does not start. Where the store keeps no
-  modes (`FsSync.modesKept: false`) they answer as `resolve`.
+  name it; one whose interpreter is absent is named and does not start. From a file whose mode the store does not
+  keep (`FsStat.modeKept: false`) on they answer as `resolve`.

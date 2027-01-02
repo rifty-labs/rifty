@@ -33,7 +33,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/shell.ts, packages/shell
   to a signal: 143, Linux the signal itself.
 - **`command -v`**: a directory by a name with `/` (`command -v ./d`) is 127, dash prints it; a `Shell` with
   `binSh` and no `shName` (public API, no rifty host) ends a miss with 1, dash 127; in the per-file OPFS
-  layout (`FsSync.modesKept`) it passes over a file whose `#!` interpreter is missing, dash prints it.
+  layout (`FsStat.modeKept`) it passes over a file whose `#!` interpreter is missing, dash prints it.
 - **An fd above 2 stays in the shell that opened it** (`sh -c 'echo x >&3' 3>&1`).
 - **Globs** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a character (dash a byte:
   `caf?.js` misses `café.js`), `echo .*` omits `.` and `..`.

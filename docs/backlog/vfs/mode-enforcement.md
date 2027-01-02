@@ -39,7 +39,7 @@ file, owner-side Workbench/agent writes); how pre-ADR-0596 trees migrate.
 Readers of the bit today: `access`, `test -x`, git hooks, the start of a bash script (`deniedBash`), and since B39 `which` and `command -v`
 (`packages/shell/tests/which-by-mode.test.ts`, declared row): in a tree saved before modes were stored (#733, 2026-12-10)
 `which eslint` finds nothing while `eslint` runs (compat shell «Finding a command»). Not in the
-per-file OPFS layout: there `FsSync.modesKept` is false and `which`/`command -v` search as a start does.
+per-file OPFS layout: there each stat says `modeKept: false` (`FsStat`) and `which`/`command -v` search as a start does.
 
 One migration, measured 2027-01-01, not decided: before ADR-0596 (9f99f85a91) a `.bin` entry was a
 launcher shim file (`#!/usr/bin/env node` + `import(…)`, `linker.ts` of 9f99f85a91^; no links then),

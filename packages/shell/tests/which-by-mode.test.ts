@@ -72,10 +72,12 @@ function fileSystem(tree: Files) {
 /** `tree` in a store that says of the files `which` picks that their mode is not kept. */
 function unkept(tree: Files, which: (path: string) => boolean) {
   const fs = fileSystem(tree);
-  for (const call of ['statSync', 'lstatSync'] as const) {
-    const stat = fs[call].bind(fs);
-    fs[call] = (path: string) => (which(path) ? { ...stat(path), modeKept: false } : stat(path));
-  }
+  const { statSync, lstatSync, statSyncOrNull } = fs;
+  const told = <T extends object | null>(path: string, stat: T): T =>
+    stat && which(path) ? { ...stat, modeKept: false } : stat;
+  fs.statSync = (path) => told(path, statSync.call(fs, path));
+  fs.lstatSync = (path) => told(path, lstatSync.call(fs, path));
+  fs.statSyncOrNull = (path) => told(path, statSyncOrNull.call(fs, path));
   return fs;
 }
 

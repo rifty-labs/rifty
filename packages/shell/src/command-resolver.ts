@@ -160,7 +160,8 @@ export class CommandResolver {
    * file on `PATH` with its execute bit (debianutils `which`, dash), a bash's `command -v` else the
    * first file, unless a directory of the name comes before it; the terminal's upward `.bin` after
    * `PATH`, not for `command -p` (`standard`). A name with `/`: that file by the same bit, to dash's
-   * `command -v` whatever its mode. `bash`: `command -v`'s, whether its shell is a bash; `which`: absent.
+   * `command -v` whatever its mode. From a file whose mode is not kept (`FsStat.modeKept`) on: what a
+   * start finds. `bash`: `command -v`'s, whether its shell is a bash; `which`: absent.
    */
   locate(
     name: string,
@@ -173,11 +174,6 @@ export class CommandResolver {
       standard = false,
     }: { bash?: boolean; program?: boolean; standard?: boolean } = {},
   ): CommandResolution {
-    // A store whose modes do not outlive a reload (`FsSync.modesKept`): execution's search, as before.
-    if (this.fileSystem().modesKept === false)
-      return program
-        ? this.resolveProgram(name, cwd, { PATH: DEFAULT_PATH, ...env })
-        : this.resolve(name, cwd, env, { standard });
     const dash = program || this.binSh;
     // A program knows no builtin (`/usr/bin/which cd`: 1), `/bin/sh` only its own; bash is a file.
     const skip = program || name === 'bash' || (dash && !DASH_BUILTIN_NAMES.has(name));
@@ -190,7 +186,9 @@ export class CommandResolver {
     if (name.includes('/')) {
       const direct = this.resolveDirect(name, cwd);
       if (direct.kind !== 'file') return direct;
-      const named = (bash !== undefined && !lax) || executable(fs.statSync(direct.path));
+      const stat = fs.statSync(direct.path);
+      if (stat.modeKept === false) return direct;
+      const named = (bash !== undefined && !lax) || executable(stat);
       return named ? { ...direct, denied: false } : miss; // `denied` is a start's error
     }
     let first: CommandResolution | undefined;
@@ -207,9 +205,15 @@ export class CommandResolver {
     };
     const path = program ? (env.PATH ?? DEFAULT_PATH) : env.PATH;
     if (path !== undefined || dash)
-      for (const spelled of spellings(name, path ?? '')) {
+      for (const [at, spelled] of spellings(name, path ?? '').entries()) {
         const reached = reach(fs, cwd, spelled);
         if (reached.kind === 'file') {
+          if (reached.stat?.modeKept === false) {
+            const rest = { ...env, PATH: (path ?? '').split(':').slice(at).join(':') };
+            return program
+              ? this.resolveProgram(name, cwd, rest)
+              : this.resolve(name, cwd, rest, { standard });
+          }
           const file = found(reached.path, spelled, 'path', reached.stat ?? {});
           if (file) return file;
         } else if (reached.kind === 'dir') first ??= miss;
@@ -225,6 +229,7 @@ export class CommandResolver {
     for (let dir = normalizePath(cwd); !dash && !standard && name !== ''; dir = parentPath(dir)) {
       const candidate = joinPath(dir, 'node_modules', '.bin', name);
       const stat = fs.statSyncOrNull(candidate);
+      if (stat?.isFile && stat.modeKept === false) return this.resolveBin(name, dir);
       const file = stat?.isFile ? found(candidate, candidate, 'bin', stat) : undefined;
       if (file) return file;
       if (stat?.isDirectory) first ??= miss;

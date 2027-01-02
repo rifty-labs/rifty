@@ -24,7 +24,7 @@ const opfs = (replica: boolean) =>
 
 /** Every stat a store gives of a file and its directory, before and after a `chmod` of this session. */
 function stats(fs: FsSync) {
-  fs.mkdirSync('/d');
+  fs.mkdirSync('/d', {});
   fs.writeFileSync('/d/f', new Uint8Array(1), 0o755);
   const all = () =>
     ['/d/f', '/d', '/'].flatMap((path) => [

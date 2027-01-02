@@ -94,6 +94,16 @@ const IMPLEMENTATIONS: Record<string, 'store' | ((store: FsSync) => FsSync)[]> =
     (store) => new ProjectTerminalFsSync(store, createGuestLayout('/p', '/p')),
   ],
 };
+/** Not a class of its own: the store's object with its reads answered from shared memory (ADR-0628). */
+const MIRROR: typeof IMPLEMENTATIONS = {
+  'packages/vfs/src/mirror/client.ts': [
+    (store) => {
+      const buffer = mirrorBuffer();
+      new ShmMirrorPublisher(store, { buffer }).cover('/p');
+      return mirrorReads(store, buffer);
+    },
+  ],
+};
 const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 function sources(having: RegExp): string[] {
   const found: string[] = [];
@@ -119,7 +129,7 @@ describe('FsStat.modeKept through every FsSync', () => {
     expect(own).toEqual(Object.keys(IMPLEMENTATIONS).sort());
   });
 
-  for (const [file, views] of Object.entries(IMPLEMENTATIONS))
+  for (const [file, views] of [...Object.entries(IMPLEMENTATIONS), ...Object.entries(MIRROR)])
     for (const view of views === 'store' ? [] : views)
       it(`${file}: a launcher is found as before`, async () => {
         const fs = view(files());
@@ -152,26 +162,15 @@ describe('FsStat.modeKept through every FsSync', () => {
       let stdout = '';
       const exit = await found.run({
         ...at,
-        stdout: { write: (chunk) => void (stdout += Buffer.from(chunk as string).toString()) },
+        stdout: {
+          write: (chunk) => {
+            stdout += Buffer.from(chunk as string).toString();
+          },
+        },
         stderr: { write: () => {} },
         spawn: () => Promise.reject(new Error('no program starts here')),
       });
       expect.soft([exit.code, stdout], line).toEqual([0, `${LAUNCHER}\n`]);
     }
-  });
-
-  // The exception: the mirror's records are numbers, the field is not among them. Safe: what it
-  // mirrors is the npm image alone (`image.fs`), a tree in memory that keeps its modes. Another
-  // publisher reddens the second row.
-  it('declared: mirrorReads drops it', () => {
-    const store = files();
-    const buffer = mirrorBuffer();
-    new ShmMirrorPublisher(store, { buffer }).cover('/p');
-    expect(mirrorReads(store, buffer).statSync(LAUNCHER)).not.toHaveProperty('modeKept');
-  });
-  it('declared: only the npm image is mirrored', () => {
-    expect(sources(/new ShmMirrorPublisher\(/u)).toEqual([
-      'packages/workbench/src/workers/owner-npm-image.ts',
-    ]);
   });
 });

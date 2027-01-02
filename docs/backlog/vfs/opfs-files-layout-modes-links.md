@@ -21,7 +21,7 @@ in-memory table (`opfs.ts`), lost on reload as well. Two tables also split one s
 `chmodSync` is not in the paired `asyncVfs().stat(...).mode` (0o644), an async `chmod` not in
 `statSync`. Fix shape: one table — the paired `OpfsVfs` reads/sets bits through the
 `OpfsFsSync` index (`installOpfsFs` builds both); a standalone `OpfsVfs` keeps its own. Compat
-fs.md ⚠️. Not built now: manager decision 2026-12-09 "B". `FsSync.modesKept` (false here) has `which`/`command -v` search as a start does, not by the bit (B39); it goes with this item. Same class (metadata not persisted
+fs.md ⚠️. Not built now: manager decision 2026-12-09 "B". `FsStat.modeKept` (`false` in this layout's stats) has `which`/`command -v` search as a start does, not by the bit (B39); it goes with this item. Same class (metadata not persisted
 by the per-file layout): `vfs/opfs-mtime-atime-cross-reload-persistence`.
 
 ## Challenge

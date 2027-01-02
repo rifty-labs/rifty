@@ -32,7 +32,6 @@ const STORE = {
   readlinkSync: 'read',
   realpathSync: 'read',
   describe: 'read',
-  modesKept: 'read',
   writeFileSync: 'write',
   writeFileRangeSync: 'write',
   mkdirSync: 'write',

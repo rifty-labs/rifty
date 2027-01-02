@@ -30,7 +30,8 @@ self.onmessage = async ({ data }: MessageEvent<WhichFilesLayoutRequest>) => {
     const root = await origin.getDirectoryHandle(data.dir, { create: true });
     if (data.step === 'replica') {
       await installOpfsFs(root, { layout: 'replica' });
-      self.postMessage({ modesKept: syncMirror().modesKept });
+      syncMirror().writeFileSync('/f', new Uint8Array(1), 0o755);
+      self.postMessage({ says: 'modeKept' in syncMirror().statSync('/f') });
       return;
     }
     const { fsSync } = await installOpfsFs(root);
@@ -43,7 +44,8 @@ self.onmessage = async ({ data }: MessageEvent<WhichFilesLayoutRequest>) => {
     }
     const shell = new Shell({ cwd: '/p', env: { PATH: '/usr/bin:/bin' } });
     const mode = (fsSync.statSync(LAUNCHER).mode ?? 0) & 0o777;
-    const asked: Record<string, unknown> = { mode, modesKept: syncMirror().modesKept };
+    const { modeKept } = syncMirror().statSync(LAUNCHER);
+    const asked: Record<string, unknown> = { mode, modeKept };
     for (const line of [
       'which eslint',
       'command -v eslint',
