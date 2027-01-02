@@ -1,0 +1,28 @@
+node_modules is a link to a directory with the tree
+  opened: degraded Storage did not take the install record: ELINK: /node_modules is a symbolic link to follow. In the terminal: npm install, once that is fixed. If package-lock.json is at fault: rm -f package-lock.json && npm install (installed versions may change). (storage: 55 of 10792 MB)
+  npm install: exit 1 npm: install aborted: ELINK: /home/project/node_modules is a symbolic link to follow — cannot prove the previous install stamp was demoted; check browser storage (quota) and retry
+    then node_modules a link, real 13 entries
+  rm -rf node_modules: exit 1 rm: ELINK: /home/project/node_modules is a symbolic link to follow
+    then node_modules a link, real 13 entries
+  mv node_modules away: exit 1 mv: ELINK: /home/project/node_modules is a symbolic link to follow
+    then node_modules a link, real 13 entries
+  node -e "try{fs.unlinkSync('node_modules');console.log('done')}catch(e){console.log(e.message)}": exit 0 ENOTEMPTY: directory not empty, unlink 'node_modules'
+    then node_modules a link, real 13 entries
+  node -e "try{fs.rmSync('node_modules',{recursive:true});console.log('done')}catch(e){console.log(e.message)}": exit 0 done
+    then node_modules a link, real ENOENT
+  npm install: exit 0 npm: installed 12 package(s) in 171ms
+    then node_modules a directory, real ENOENT
+node_modules is a link to an empty directory
+  opened: degraded Storage did not take the install record: ELINK: /node_modules is a symbolic link to follow. In the terminal: npm install, once that is fixed. If package-lock.json is at fault: rm -f package-lock.json && npm install (installed versions may change). (storage: 37 of 10774 MB)
+  npm install: exit 1 npm: install aborted: ELINK: /home/project/node_modules is a symbolic link to follow — cannot prove the previous install stamp was demoted; check browser storage (quota) and retry
+    then node_modules a link, real 0 entries
+  rm -rf node_modules: exit 1 rm: ELINK: /home/project/node_modules is a symbolic link to follow
+    then node_modules a link, real 0 entries
+  mv node_modules away: exit 1 mv: ELINK: /home/project/node_modules is a symbolic link to follow
+    then node_modules a link, real 0 entries
+  node -e "try{fs.unlinkSync('node_modules');console.log('done')}catch(e){console.log(e.message)}": exit 0 done
+    then node_modules a link, real ENOENT
+  node -e "try{fs.rmSync('node_modules',{recursive:true});console.log('done')}catch(e){console.log(e.message)}": exit 0 done
+    then node_modules a link, real ENOENT
+  npm install: exit 0 npm: installed 12 package(s) in 176ms
+    then node_modules a directory, real ENOENT

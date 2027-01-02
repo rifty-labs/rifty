@@ -1,0 +1,4 @@
+Node v24.16.0, real tree, fs.unlinkSync('node_modules'): node_modules gone, real there: [a]
+Node v24.16.0, real tree, fs.rmSync('node_modules',{recursive:true}): node_modules gone, real there: [a]
+Node v24.16.0, real empty, fs.unlinkSync('node_modules'): node_modules gone, real there: []
+Node v24.16.0, real empty, fs.rmSync('node_modules',{recursive:true}): node_modules gone, real there: []

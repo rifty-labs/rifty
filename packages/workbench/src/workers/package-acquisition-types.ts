@@ -140,6 +140,8 @@ export interface ActivateAndEnsurePackagesCommand {
   readonly packageJsonText: string;
   readonly replaceTreeOnMiss?: boolean;
   readonly onPromotion?: (result: InstallStampPromotionResult) => void;
+  /** Read at the FIFO head: a `node_modules` stands, and the open leaves it as it is (ADR-0635). */
+  readonly treeStands?: () => boolean;
 }
 
 export interface PrepareFirstMaterializationPackagesCommand {

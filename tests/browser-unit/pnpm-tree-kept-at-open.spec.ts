@@ -1,8 +1,7 @@
-// Probe, not a lane row (it would pin the gap). Copy to tests/browser-unit/, run `PROBE_OUT=<file> pnpm exec playwright
-// test --config playwright.browser-unit.config.ts <it>`: a COI Workbench, a project rifty installed, then pnpm 11.5.2 (a
-// guest), an edit by hand in a package, a new session (the page loaded again), the next installers; after each step
-// the tree against the same commands on Node with npm and the same pnpm. The public Workbench opens Vite projects only: a
-// stand-in package of that name. Small packages: a version conflict, a bin; no workspaces, no peers; one run of each way.
+// After `pnpm install` over a tree rifty installed, an open leaves pnpm's tree as it is, as a machine does (owner's
+// decision, 2027-01-02; ADR-0635 Corrections): a COI Workbench, pnpm 11.5.2 (a guest), an edit by hand in a package, a
+// file of one's own in `node_modules`, the page loaded again, the project opened; beside it the same commands on Node
+// with the same pnpm. The public Workbench opens Vite projects only: a stand-in package of that name.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -324,56 +323,40 @@ const editLoads = ({ tree }: State) => {
   return tree[`node_modules/${dir}/index.js`]?.includes('USER EDIT') === true;
 };
 
-/** The files of the tree the edit is in, loaded or not. */
-const editedFiles = ({ tree }: State) =>
-  Object.keys(tree)
-    .filter((path) => tree[path]?.includes('USER EDIT'))
-    .join(' ') || 'no file';
-/** The exit code, and pnpm's line that it had nothing to do. */
-const ending = ({ code, output }: Row) =>
-  code === undefined
-    ? '-'
-    : `exit ${code}${/^Already up to date$/m.test(output ?? '') ? ', "Already up to date"' : ''}`;
-
 const AFTER = ['edit a package', REOPEN];
 const WAYS: readonly (readonly string[])[] = [
-  ['pnpm install', ...AFTER, 'pnpm install', 'npm install'],
-  ['pnpm install', ...AFTER, 'npm install', 'pnpm install'],
-  ['add a dependency to package.json', 'pnpm install', ...AFTER, 'npm install', 'pnpm install'],
-  ['pnpm add added@1.0.0', ...AFTER, 'npm install', 'pnpm install'],
-  // The terminal starts pnpm's own file itself; above, a program does, with CI=true (`run.cjs`, to take its output apart).
-  ['pnpm install, typed, CI=true', ...AFTER, 'pnpm install, typed, CI=true'],
-  ['pnpm install, typed', ...AFTER, 'pnpm install, typed'],
+  ['pnpm install', ...AFTER, 'pnpm install'],
+  ['add a dependency to package.json', 'pnpm install', ...AFTER],
+  ['pnpm add added@1.0.0', ...AFTER],
+  // The terminal starts pnpm's own file itself; above, a program does, with CI=true (`run.cjs`).
+  ['pnpm install, typed', ...AFTER],
 ];
-test('pnpm over a tree rifty installed, then an open', async ({ page }) => {
-  test.setTimeout(600_000);
-  const lines: string[] = [];
-  for (const [i, steps] of WAYS.entries()) {
-    const { rifty, node } = await pnpmReopened(page, `way-${i}`, steps);
-    lines.push(
-      '',
-      'step | its end | record | tree: paths not as on Node | the edit in a package | the edit is in | mine.txt | the rest',
+for (const [i, steps] of WAYS.entries()) {
+  test(`an open leaves pnpm's tree as it is: ${steps.join(', ')}`, async ({ page }) => {
+    test.setTimeout(300_000);
+    const { rifty, node } = await pnpmReopened(
+      page,
+      `pnpm-kept-${i}-${Date.now().toString(36)}`,
+      steps,
     );
-    for (const [k, row] of rifty.entries()) {
-      const { step, state, health } = row;
+    const at = rifty.findIndex(({ step }) => step === REOPEN);
+    for (const k of [at, ...(rifty.length > at + 1 ? [at + 1] : [])]) {
+      const { state, health } = rifty[k]!;
       const native = node[k]!.state;
-      const both = (a: string, b: string) => (a === b ? a : `${a}, Node: ${b}`);
-      const [here = '', there = ''] = [state, native].map((s) => (editLoads(s) ? 'loads' : 'none'));
-      const rest = (s: typeof state) => JSON.stringify({ ...asNode(s), tree: undefined });
-      lines.push(
-        [
-          step,
-          both(ending(row), ending(node[k]!)),
-          state.record,
-          differing(state, native).length,
-          both(here, there),
-          both(editedFiles(state), editedFiles(native)),
-          both(state.tree[MINE] ? 'there' : 'absent', native.tree[MINE] ? 'there' : 'absent'),
-          `${rest(state) === rest(native) ? 'as Node' : 'not as Node'}${health ? `; health ${(health as { disposition: string }).disposition}` : ''}`,
-        ].join(' | '),
+      const why = JSON.stringify({
+        step: rifty[k]!.step,
+        differing: differing(state, native),
+        state,
+        native,
+      });
+      expect(differing(state, native), why).toEqual([]);
+      expect(editLoads(state), why).toBe(editLoads(native));
+      expect(editLoads(state), why).toBe(true);
+      expect(Boolean(state.tree[MINE]), why).toBe(Boolean(native.tree[MINE]));
+      expect(JSON.stringify({ ...asNode(state), tree: undefined }), why).toBe(
+        JSON.stringify({ ...asNode(native), tree: undefined }),
       );
+      if (k === at) expect((health as { disposition: string }).disposition, why).toBe('healthy');
     }
-    writeFileSync(process.env.PROBE_OUT!, `${lines.join('\n').trim()}\n`);
-  }
-  expect(lines.length).toBeGreaterThan(WAYS.length);
-});
+  });
+}

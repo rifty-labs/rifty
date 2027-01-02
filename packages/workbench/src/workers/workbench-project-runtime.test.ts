@@ -658,7 +658,6 @@ async function harness(
   );
   setSyncMirror(authority, store ? {} : { async: pair.vfs });
   authority.mkdirSync(`${ROOT}/src`, { recursive: true });
-  authority.mkdirSync(`${ROOT}/node_modules/.bin`, { recursive: true });
   authority.writeFileSync(
     `${ROOT}/package.json`,
     new TextEncoder().encode(activePackageConfig.cfg.packageJson),
@@ -669,10 +668,6 @@ async function harness(
       new TextEncoder().encode('export {};\n'),
     );
   }
-  authority.writeFileSync(
-    `${ROOT}/node_modules/.bin/vite`,
-    new TextEncoder().encode('#!/usr/bin/env node\n'),
-  );
   const nodeWorkerRuntimeEnv =
     activePackageConfig.cfg.runtime === 'vite'
       ? { RIFTY_KERNEL_WORKER_URL: NODE_WORKER_RUNTIME_ENV.RIFTY_KERNEL_WORKER_URL }
@@ -697,6 +692,12 @@ async function harness(
     resolverPin: () => undefined,
   });
   await packageState.activateAndEnsure(activePackageConfig);
+  // After the open: one over a tree that stands installs nothing (ADR-0635, Corrections 2027-01-02).
+  authority.mkdirSync(`${ROOT}/node_modules/.bin`, { recursive: true });
+  authority.writeFileSync(
+    `${ROOT}/node_modules/.bin/vite`,
+    new TextEncoder().encode('#!/usr/bin/env node\n'),
+  );
   const runtimePackageState: OwnerPackageState =
     reservationEvidence === undefined
       ? packageState

@@ -623,6 +623,10 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0635 «A failed restore also leaves the old `node_modules` … the next open tries again», «replaced at the installer's `beforeLink` … at open», «the tree of another project at this root goes whole» | note 2027-01-02 (§Corrections) | owner's decision: an open leaves a standing `node_modules` as it is and installs only where there is none or an empty one |
+| 0307 Decision 2 «a mismatch is a miss that runs real arrival» | note 2027-01-02 (§Corrections) | not at an open over a standing `node_modules` (ADR-0635 Corrections) |
+| 0261 Consequences «copied projects reinstall instead of inheriting trust» | note 2027-01-02 (§Corrections) | a copied tree opens as it is, untrusted; nothing reinstalls it at the open (ADR-0635 Corrections) |
+| 0602 clause 4 «continues to govern Workbench open/boot reinstall» | note 2027-01-02 (§Corrections) | not over a standing `node_modules` (ADR-0635 Corrections) |
 | 0362 §Decision «two entry points», «`which` … query this module» | note 2027-01-02 (§Corrections) | `which` and `command -v` answer by the file's execute bit (`locate`), not by what a start finds |
 | 0676 §1 «Every spelling of loopback … names the project» | note 2027-01-01 (§Corrections) | of a host a URL has written out; a bare host is read as `getaddrinfo` reads it, and one only its URL makes loopback reaches no page `fetch` (C07) |
 | 0665 «Asked again when an optional package fails» | note 2027-01-01 (§Corrections) | can come too late: where that package and a dependency Arborist still has required fail in one download loop, the install can fail, as npm's |

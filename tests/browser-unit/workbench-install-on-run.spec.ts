@@ -219,9 +219,10 @@ test('first registry install streams in the run terminal once across restart and
       expect(await host.evaluate((h) => h.stampTime())).toBe(time);
     }
     expect(await host.evaluate((h) => h.damageLockAndReopen())).toBe('<<<<<<< HEAD');
+    // The tree stands: the reopen leaves it and says nothing (ADR-0635, Corrections 2027-01-02).
     expect(await host.evaluate((h) => h.health())).toMatchObject({
-      disposition: 'degraded',
-      issues: [{ scope: 'packages', summary: expect.stringContaining('package-lock.json') }],
+      disposition: 'healthy',
+      issues: [],
     });
   } finally {
     await host.evaluate((h) => h.close());

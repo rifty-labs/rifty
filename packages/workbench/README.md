@@ -295,7 +295,8 @@ effects. Both `openWorkbench` and `openPlaygroundWorkbench` take it at the top l
 
 ## Show the first install in the run terminal
 
-By default, core `openProject` installs packages before returning. To show a new
+By default, core `openProject` installs packages before returning, where the project has
+no `node_modules` or an empty one; one that stands it leaves as it is. To show a new
 project's live install, pass `packageAcquisition: { registryUrl: '/npm-registry', installOnRun: true }`
 to `openWorkbench`. Attach immediately after starting the run.
 
@@ -591,20 +592,26 @@ If the proxy requires a login, supply it again on each command.
 
 ## Projects whose packages are not restored
 
-`openProject` resolves when the project's files are readable. If its packages cannot
-be restored, the files, `package.json`, `package-lock.json` and any old `node_modules`
-stay as saved, and `workbench.health` says why:
+`openProject` resolves when the project's files are readable. A `node_modules` that stands
+(anything in it but rifty's install record and the definition's own files as it has them; a
+file or a link in its place too) stays as it is, as on a machine: the open
+installs nothing, asks no registry and says nothing, whatever `package.json` and the lock
+say now. What they ask for and the tree lacks, a program finds missing (`MODULE_NOT_FOUND`);
+`npm install` in a terminal installs it, but not through a `node_modules` that is a link to
+a directory (exit 1) (owner's decision of 2027-01-02, ADR-0635 Corrections).
+Where there is no `node_modules`, or an empty one, the open installs. If that fails, the
+files, `package.json` and `package-lock.json` stay as saved, and `workbench.health` says why:
 
 ```js
 const issue = workbench.health.snapshot().issues.find(({ scope }) => scope === 'packages');
 if (issue) showNotice(issue.summary);
 ```
 
-Causes: a lock written by a rifty with another substitution catalog (usual after an
-upgrade), a broken lock or manifest, an unreachable registry, a range no version
+Causes: a lock written by a rifty with another substitution catalog (after an upgrade;
+over a tree that stands the open says nothing, and the same command repairs it), a broken lock or manifest, an unreachable registry, a range no version
 satisfies, storage that refuses the write. When storage runs out while the packages are
-being written, they work in this session only and the old `node_modules` may be gone from
-disk; your own files stay. The summary names the way out, for a lock
+being written, they work in this session only and may be missing from disk; your own
+files stay. The summary names the way out, for a lock
 from another catalog `rm -f package-lock.json && npm install` in a project terminal;
 installed versions may change, so the Workbench never does it by itself. An open writes none
 of your files except the `package-lock.json` of an install it completed; if that file or

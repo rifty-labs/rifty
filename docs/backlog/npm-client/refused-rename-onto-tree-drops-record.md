@@ -1,11 +1,11 @@
 ---
 area: npm-client
 status: draft
-title: "With COI, calls that leave `node_modules` as it is drop the install record, and the next open replaces the tree"
+title: "With COI, calls that leave `node_modules` as it is drop the install record, and the next `npm install` puts every package anew"
 created: 2027-01-01
-why: "`mkdir -p node_modules`, `touch` or a refused rename changes nothing of the tree, as on Node; here its record goes, and the next open puts a new tree in its place, the user's edits gone, and the project stays healthy"
-user_story: As a developer whose script starts with `mkdir -p node_modules`, I want my edits in `node_modules` to be there when I open the project again, as on Node, but today they are gone
-sources: [docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record/main.txt, docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record/attempts.txt, docs/adr/playground/0261-root-bound-serialized-install-trust-claims-and-non-transferable-claim-ingress.md, docs/adr/playground/0307-install-trust-is-an-install-protocol-commit-not-tree-surveillance.md, PR #2342]
+why: "`mkdir -p node_modules`, `touch` or a refused rename changes nothing of the tree, as on Node; here its record goes, and the next bare `npm install` writes every package anew, the user's edits and files of their own in `node_modules` gone, where npm keeps both"
+user_story: As a developer whose script starts with `mkdir -p node_modules`, I want my edits in `node_modules` to be there after the next `npm install`, as on Node, but today they are gone
+sources: [docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record/main.txt, docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record/keeps.txt, docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record/then-npm-install.spec.ts, docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record/attempts.txt, docs/adr/playground/0261-root-bound-serialized-install-trust-claims-and-non-transferable-claim-ingress.md, docs/adr/playground/0307-install-trust-is-an-install-protocol-commit-not-tree-surveillance.md, PR #2342]
 code: [packages/workbench/src/glue/package-mutation-executor.ts, packages/workbench/src/workers/install-claim-guard.ts, packages/workbench/src/workers/owner-vfs-authority.ts]
 ---
 
@@ -23,27 +23,39 @@ output in `<ref>/main.txt`.
   `mkdir`, `mkdir -p`, `touch`, `echo >`. At the project's directory: `copyFileSync` and `utimesSync` by `node`, `mkdir`, `mkdir -p`
   and `touch` typed. The answer is Node's at `node_modules`.
 - `open.spec.ts`: an edit in a package and a file of one's own in `node_modules`, then one call, then the project opened again.
-  After `mkdir -p node_modules`, `touch node_modules`, `utimesSync`, a `renameSync` refused with ENOTEMPTY, `cpSync` of an empty directory and a typed
-  `mkdir -p /home/project` both are gone, health `healthy`. After `true` and after `mkdirSync('/home/project', { recursive:
-  true })` by `node` both are there.
+  On `main` before 2027-01-02: after `mkdir -p node_modules`, `touch node_modules`, `utimesSync`, a `renameSync` refused with ENOTEMPTY,
+  `cpSync` of an empty directory and a typed `mkdir -p /home/project` both were gone, health `healthy`. Since the owner's decision of
+  2027-01-02 (ADR-0635 Corrections) an open leaves a `node_modules` that stands as it is: `<ref>/keeps.txt`, "# open.spec.ts", all
+  nine "opened: the edit there, mine.txt there", the record as the call left it, `healthy` (lane rows:
+  `tests/browser-unit/open-keeps-existing-tree.spec.ts`).
+- Where the loss is now, `<ref>/then-npm-install.spec.ts` (`keeps.txt`, "# then-npm-install.spec.ts"): the open keeps both, and the
+  next bare `npm install` typed ends with "exit 0 \"npm: installed 12 package(s) …\"" and `"edit":false,"mine":false` wherever the
+  record no longer vouches for the tree: `mkdir -p node_modules`, the record removed, a copy back, `package.json` changed,
+  `package-lock.json` written again, the install cut off (7 of 7); with nothing done, `"edit":false,"mine":true` (D87). npm keeps
+  both (`hand-patch-without-trusted-record.md`).
 
 ## The same call guards a cut npm
 
 `npm-cut.spec.ts`: npm 11.21.3 of its own files, run by `node` in the open project, ended right after one of its calls, then an open.
 
-| `npm install top@2.0.0` over `top@1.0.0`, ended after | the record | opened again |
-|---|---|---|
-| its `mkdir` of the project | trusted | `top 1`, the same tree |
-| its `mkdir` of `node_modules` | gone | `top 1`, a new tree |
-| it moved `top` aside; it made the new directory | gone, `require` of `top`: MODULE_NOT_FOUND | `top 1`; `.top-7HQIISUd` stays |
-| it wrote package.json, either lock | pending | `top 2` |
+| `npm install top@2.0.0` over `top@1.0.0`, ended after | the record | opened again, `main` before 2027-01-02 | opened again since (`keeps.txt`) |
+|---|---|---|---|
+| its `mkdir` of the project | trusted | `top 1`, the same tree | the same |
+| its `mkdir` of `node_modules` | gone | `top 1`, a new tree | `top 1`, the same tree |
+| it moved `top` aside; it made the new directory | gone, `require` of `top`: MODULE_NOT_FOUND | `top 1`; `.top-7HQIISUd` stays | as the cut left it: `top: MODULE_NOT_FOUND`, as on Node, until `npm install` (lane: `tests/browser-unit/npm-cut-kept-at-open.spec.ts`) |
+| it wrote package.json, either lock | pending | `top 2` | `top 2`, record pending |
 
 So what drops the record for npm in the open project is `mkdir` of `node_modules`, the call this item is about: the
 defect and the guard of a cut npm are one call; by what the call asks for they cannot be told apart. `npm install --no-save
-top@2.0.0`, run to its end: the record gone, and the open puts `top 1` back.
+top@2.0.0`, run to its end: the record gone, and the open put `top 1` back; since 2027-01-02 it keeps `top 2`.
 
-A `npm install` with nothing to do keeps the record; it writes package-lock.json anew, and the next open replaces the tree all the
-same.
+An install of the open itself that fails after its first write is the same: `degraded` at that open, and the next leaves what
+was written and says nothing (on `main` before 2027-01-02 it installed again). Got only by a write made to fail in the unit
+harness (`owner-package-restore-failure.fault.test.ts`'s, 2027-01-02); in Chromium a page closed at 45 moments of the
+first open and 22 after it, and storage with room for 2, 6, 12 and 20 MB left the whole tree or none.
+
+A `npm install` with nothing to do keeps the record; it writes package-lock.json anew, and the next open replaced the tree all the
+same; since 2027-01-02 it keeps it.
 
 ## Tried, not merged
 
@@ -82,11 +94,10 @@ Judging by what changed in the tree instead of by what was asked for: not measur
 A rename of a directory that holds a copy of the record onto `node_modules`: EPERM, Node ENOTEMPTY; what is left there is
 not pinned (`install-record-removal.test.ts`, `moved with its directory`).
 
-Dedup: `guest-mkdir-node-modules-revokes-readiness.md` is about a `node_modules` that was not there;
-`pnpm-tree-replaced-at-open.md` about what an open does after pnpm, by the same `mkdir`. Nothing on this in
+Dedup: `guest-mkdir-node-modules-revokes-readiness.md` is about a `node_modules` that was not there. Nothing on this in
 `docs/process/traps.md` or `docs/adr/README.md` §Declined concepts (searched: install, record, stamp, tree, open).
 
 ## Next
 
-Whether an open may replace a tree and stay healthy is the question of `scripted-package-taken-away-without-a-host.md`, "The question
-above it".
+The open's part was answered by the owner on 2027-01-02 (`scripted-package-taken-away-without-a-host.md`, "The question above it").
+What is left: the record a call drops, and a typed `npm install` over a tree without a trusted record (a separate step).

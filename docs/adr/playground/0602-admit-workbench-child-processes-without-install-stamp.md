@@ -25,6 +25,8 @@ Audit of the readiness gate showed it guarded only two user-visible invariants (
 3. **Strict trust gate for shadow `runtimeBindings`:** Shadow `runtimeBindings` attach only when BOTH a trusted install claim (`InstallStampAuthority.check` returning `trusted` with matching `slug` and `installArtifactIdentity`) AND a validated shadow-traced lockfile exist for a root in the lookup path's ancestry. Every other root — including a saved or unstamped tree carrying a lockfile that looks shadow-traced without a trusted stamp — admits with `runtimeBindings: []`.
 4. **Install stamp keeps its boot/open role:** `.rifty-install-stamp.json` continues to govern Workbench open/boot reinstall and snapshot-skip decisions (`#trustedProvenance`, `#firstMaterializationDecision`, `#ensure`) unchanged.
 
+   > Corrected (2027-01-02, owner's decision, ADR-0635 Corrections): not the open reinstall over a standing `node_modules` — an open leaves it as it is, whatever the stamp says. The stamp still governs snapshot-skip, first materialization, the open where there is no tree, and clause 3.
+
 ## Consequences
 
 - (+) COI Workbench matches Node: `node`, `.bin`, `execSync`, and `npm run` execute over externally written `node_modules` (including real `npm`/`pnpm` trees and `/tmp`), across page reloads and concurrent launches.
@@ -36,3 +38,6 @@ Audit of the readiness gate showed it guarded only two user-visible invariants (
 ## Corrections (active)
 
 2026-12-24 — clause 2: behind a terminal or program `npm install` a process start no longer waits, as in Node: it finds the tree as it is (ADR-0309, Corrections). It still does while the finished tree is saved, and behind an open’s install.
+
+2027-01-02 — clause 4 «continues to govern Workbench open/boot reinstall»: not over a standing `node_modules`
+(owner's decision of 2027-01-02, verbatim in ADR-0635 Corrections); inline correction there.
