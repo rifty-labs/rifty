@@ -119,7 +119,8 @@ async function ownEnd(api) {
 }`;
 
 const program = (body: string) => `${SRC}\n(async () => { ${body} })();`;
-// The runner gives each side 30 s a case: the longest, `fork-helper`, took up to 17.4 s on Node, 10.6 s on rifty.
+// The runner gives each side 30 s a case. The longest, `fork-helper`: both sides together 25 s, at most 31.7 s (70 runs
+// at load 3–52); one side, timed apart, at most 17.4 s on Node (20 runs) and 10.6 s on rifty (10).
 const caseOf = (body: string) => ({
   cwd: '/project',
   stdin: [],

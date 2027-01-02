@@ -15,7 +15,9 @@
  *   `main's m/N`: how often Node gave `main`'s answer, where Node gave more than one.
  * Most frequent is not always over half (12 rows), and a near tie is not settled: `fork one exit`
  * `send`, `wsmall`, `wbig`, `end` (the callback before or after `'close'`) are one race of two answers,
- * 52/38, 46/44, 44/46, 52/38 in 90 runs (these and 40 later): `race` or `dead-*` there is chance.
+ * 52/38, 46/44, 44/46, 52/38 in 90 runs (these and 40 later): `race` or `dead-*` there is chance. So is the
+ * first answer of five `output-ends` rows, its two first answers in 120 runs: `fork one exit streams` 62/53,
+ * `fork helper` `imm` 58/51, `after` 57/50, `exit` 49/41, `fork pair exit streams` 29/23 (`main` gave none).
  * Kinds of a child's death by a signal (B13(a), `docs/backlog/runtime-js/child-lifecycle-gaps.md`); in
  * 38 `helper` rows with one of them the signal kills the sibling, and the child read ends by itself:
  * - `heard-at-once`: a killed child is heard in its kill's turn: `'exit'` before the parent's next
@@ -23,14 +25,15 @@
  * - `sibling-in-exit`: two killed together; in the first one's `'exit'` the second's `kill()` still answers `true`.
  * - `pid-gone-first`: a dead fork's pid is `ESRCH` while its codes are `null` and, but for `end-t2`
  *   and `helper exit`, its channel open (kind 4 for `fork`): neither alive nor dead.
- * - `dead-stdin`, `dead-ipc`: a write, `end()` or `send()` to a dead child: code or callback time.
+ * - `dead-stdin`, `dead-ipc`: a write, `end()` or `send()` to a child dead, or about to be (`before`):
+ *   code or callback time.
  * - `output-ends`: the ends of its output and of stdin against `'exit'`/`'close'`/`'disconnect'`.
  * - `disconnect-close`: `disconnect()` of a dead fork: Node gives no `'close'` in 1.5 s.
  * - `own-end-order`: a sibling killed, the child ends by itself: its `'exit'` (`turns15`, kind 5) or its
  *   `'disconnect'` (`fork helper exit`) is heard before the sibling's `'exit'`.
  * Kinds that are not a death by a signal (same record, §Not a death by a signal):
- * - `own-end-at-once`: a child that ends by itself (`'go'` on stdin or IPC) is over in the turn
- *   of the write that ended it, and heard in it for `spawn`; Node: later.
+ * - `own-end-at-once`: a child that ends by itself (`'go'` on stdin or IPC) is heard by the
+ *   parent's next microtask (`spawn`), or gone by its next `setImmediate` and heard later (`fork`); Node: later.
  * - `no-dispose`: `ChildProcess` has no `Symbol.dispose` (TypeError).
  * - `members`: seven fields public in JS, not in Node: `handle`, `ownerProcess`, `ownerBootstrap`,
  *   `inboundIpc`, `finishIpc`, `emitToOwner`, `cwd`.
