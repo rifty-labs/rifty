@@ -35,45 +35,6 @@ In-process, Node 24.16.0 vs PR #1046 (2026-12-23), signals to a same-realm child
 - A caught signal with only a `setImmediate` left can go unheard.
 - `process.on('SIGKILL', …)` in the child is accepted. Node throws `uv_signal_start EINVAL`.
 
-### B13(a): the model of a child's death, and its table
-
-A proposal, not proven by code (no prototype); closed attempt #2308 changed the child's facets at two
-moments and its parent saw it neither alive nor dead between them. The rule:
-
-1. At the moment of death only the child's code stops: it runs and prints nothing more.
-2. At the child's term everything its parent sees changes at once: the ends of its output, its IPC
-   channel, its stdin (a pending write gets `EPIPE`), its pid (`ESRCH`).
-3. Only `'exit'` (and `'close'` after it) waits in the queue: one by one, in the order of deaths, each
-   one's ticks and promises before the next.
-
-Until its term the child is alive for its parent in every facet. Measured in closed #2308 (not
-properties of `main`): the term is `REAP_AFTER_MS = 3` from the death, and not before
-`REAP_AFTER_TURNS = 5` turns of the parent's loop (the longest `setImmediate` chain Node holds by
-majority in #2308's rows, 4, plus one; with turns of `t` the child is heard no earlier than `5t`); only a
-program with a loop hears its child later, the host's glue at once; a zombie is in no
-`snapshot()`/`list()`, `kill(pid[, 0])` answers it. Open: kind 5 — the child's own end would wait for a
-killed sibling's floor, where Node and `main` do not delay it (hold it only behind a sibling whose term
-came, or declare it); the rows `timeout -s TERM|INT 25 node start.cjs x` of `tests/no-coi/no-coi-stop.spec.ts`:
-on closed #2308 the script heard the signal (one run each), which the spec declares unheard.
-
-Acceptance: the facets table `tools/node-parity-runner/facets/` (347 cells, action × moment × scenario ×
-`spawn`/`fork`, kinds 4 and 5 as rows; CI matrix `parity-facets`; `pnpm test:parity '' tools/node-parity-runner/facets`).
-Four cells of kind 4 (`fork` after 2 or 4 `setImmediate`) are in no gate, `tools/node-parity-runner/facets-races/`:
-`main` raced itself in the two of one child (1 of 55 runs each), the two of a pair wait on the same timer
-(55 of 55 alike); once they give one answer they belong in the table.
-Its declared cells (`child-death-facets-declared.ts`) name `main`'s known differences by kind; a change
-that makes a cell Node's reds its row: the row goes, or becomes a `race` where Node gave several answers. Already on `main`, not only on the closed branch (`pid-gone-first`):
-a killed fork's pid is `ESRCH` while `signalCode` is `null` and its channel open.
-
-#### Not a death by a signal
-
-Declared in the same table, `main` 080cf6650b, 40 of 40 runs in-process:
-- a child that ends by itself is heard inside the write that ended it: after `child.stdin.write('go')` and one
-  microtask its `'exit'` has come and `kill()` is `false`; Node: later, `true` (50 of 50) (`own-end-at-once`);
-- `child[Symbol.dispose]` is absent: calling it throws TypeError, Node kills the child (`no-dispose`);
-- `handle`, `ownerProcess`, `ownerBootstrap`, `inboundIpc`, `finishIpc`, `emitToOwner`, `cwd` are public on a
-  child, Node has none of them (`members`).
-
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`):
 
@@ -311,6 +272,47 @@ even though the pipeline still needs the tail.
 A program from stdin or `-p` gets a message before it listens, then calls `process.disconnect()` in its
 `'message'` listener. Node 24.16.0 throws `TypeError: Cannot set properties of null (setting
 'Symbol(kPendingMessages)')`, exit 1; rifty exits 0 (20/20 each, PR #1954 review). A `fork` child that listens after 75 ms does the same.
+
+### B13(a): the model of a child's death, and its table
+
+A proposal, not proven by code (no prototype); closed attempt #2308 changed the child's facets at two
+moments and its parent saw it neither alive nor dead between them. The rule:
+
+1. At the moment of death only the child's code stops: it runs and prints nothing more.
+2. At the child's term everything its parent sees changes at once: the ends of its output, its IPC
+   channel, its stdin (a pending write gets `EPIPE`), its pid (`ESRCH`).
+3. Only `'exit'` (and `'close'` after it) waits in the queue: one by one, in the order of deaths, each
+   one's ticks and promises before the next.
+
+Until its term the child is alive for its parent in every facet. Measured in closed #2308 (not
+properties of `main`): the term is `REAP_AFTER_MS = 3` from the death, and not before
+`REAP_AFTER_TURNS = 5` turns of the parent's loop (the longest `setImmediate` chain Node holds by
+majority in #2308's rows, 4, plus one; with turns of `t` the child is heard no earlier than `5t`); only a
+program with a loop hears its child later, the host's glue at once; a zombie is in no
+`snapshot()`/`list()`, `kill(pid[, 0])` answers it. Open: kind 5 — the child's own end would wait for a
+killed sibling's floor, where Node and `main` do not delay it (hold it only behind a sibling whose term
+came, or declare it); the rows `timeout -s TERM|INT 25 node start.cjs x` of `tests/no-coi/no-coi-stop.spec.ts`:
+on closed #2308 the script heard the signal (one run each), which the spec declares unheard.
+
+Acceptance: the facets table `tools/node-parity-runner/facets/` (347 cells, action × moment × scenario ×
+`spawn`/`fork`, kinds 4 and 5 as rows; CI matrix `parity-facets`; `pnpm test:parity '' tools/node-parity-runner/facets`).
+Four cells of kind 4 (`fork` after 2 or 4 `setImmediate`) are in no gate, `tools/node-parity-runner/facets-races/`:
+`main` raced itself in the two of one child (1 of 55 runs each), the two of a pair wait on the same timer
+(55 of 55 alike); once they give one answer they belong in the table.
+Its declared cells (`child-death-facets-declared.ts`) name `main`'s known differences by kind; a change
+that makes a cell Node's reds its row: the row goes, or becomes a `race` where Node gave several answers.
+Already on `main`, not only on the closed branch (`pid-gone-first`): a killed fork's pid is `ESRCH` while `signalCode` is `null` and its channel open.
+
+#### Not a death by a signal
+
+Declared in the same table, `main` 080cf6650b, 40 of 40 runs in-process:
+- a `spawn`ed child that ends by itself is heard inside the write that ended it: after `child.stdin.write('go')`
+  and one microtask its `'exit'` has come and `kill()` is `false`; Node: later, `true` (50 of 50); a `fork` ended
+  by a message is over as soon, heard later: `kill()` is `true` and its exit still its own 5, Node's `SIGTERM`
+  (`own-end-at-once`);
+- `child[Symbol.dispose]` is absent: calling it throws TypeError, Node kills the child (`no-dispose`);
+- `handle`, `ownerProcess`, `ownerBootstrap`, `inboundIpc`, `finishIpc`, `emitToOwner`, `cwd` are public on a
+  child, Node has none of them (`members`).
 
 ## Next
 

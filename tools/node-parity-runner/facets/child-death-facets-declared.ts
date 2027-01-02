@@ -28,8 +28,8 @@
  * - `own-end-order`: a sibling killed, the child ends by itself: its `'exit'` (`turns15`, kind 5) or its
  *   `'disconnect'` (`fork helper exit`) is heard before the sibling's `'exit'`.
  * Kinds that are not a death by a signal (same record, §Not a death by a signal):
- * - `own-end-at-once`: a child that ends by itself (`'go'` on stdin or IPC) is heard in the turn
- *   of the write that ended it; Node: later.
+ * - `own-end-at-once`: a child that ends by itself (`'go'` on stdin or IPC) is over in the turn
+ *   of the write that ended it, and heard in it for `spawn`; Node: later.
  * - `no-dispose`: `ChildProcess` has no `Symbol.dispose` (TypeError).
  * - `members`: seven fields public in JS, not in Node: `handle`, `ownerProcess`, `ownerBootstrap`,
  *   `inboundIpc`, `finishIpc`, `emitToOwner`, `cwd`.
