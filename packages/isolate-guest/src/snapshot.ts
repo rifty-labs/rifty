@@ -58,6 +58,8 @@ export {
 /** What rifty created before v2 kept modes (vfs `DEFAULT_FILE_MODE` / `DEFAULT_DIR_MODE`). */
 const V1_FILE_MODE = 0o644;
 const V1_DIR_MODE = 0o755;
+/** npm writes a bin 0o755: a direct entry of a `node_modules/.bin` (the vfs replica reader's, E60). */
+const v1Bin = (path: string) => path.slice(0, path.lastIndexOf('/')).endsWith('/node_modules/.bin');
 
 const corrupt = (what: string, at: number): FsSnapshotError =>
   new FsSnapshotError('ERR_FS_SNAPSHOT_CORRUPT', `${what} at byte ${at}`);
@@ -173,7 +175,7 @@ function decode(bytes: Uint8Array, expected: SnapshotTemplate | null, maxBytes: 
       if (!validTime(t)) throw corrupt('time outside the Date range', o);
       times.push(t);
     }
-    let mode = kind === DIR ? V1_DIR_MODE : V1_FILE_MODE;
+    let mode = kind === DIR ? V1_DIR_MODE : kind === FILE && v1Bin(path) ? 0o755 : V1_FILE_MODE;
     let target: string | null = null;
     if (kind === LINK) {
       need(TARGET_HEAD);
