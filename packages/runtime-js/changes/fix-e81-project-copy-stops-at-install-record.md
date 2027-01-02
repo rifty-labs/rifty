@@ -1,0 +1,1 @@
+- `fs.cpSync` / `fs.cp` / `fs.promises.cp` of a tree leave out an install record whose copy would land at a record's place (where the Workbench refuses it) and copy the rest, where they stopped with EPERM midway. A copy of the record itself onto such a place, and a plain file copied onto one, stay EPERM.
