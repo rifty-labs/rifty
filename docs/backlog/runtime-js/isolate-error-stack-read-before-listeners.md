@@ -52,9 +52,8 @@ then sets 1:
 | the same, `.cjs` | getter 1–3, 42 | as Node |
 
 Node: `process.exitCode = 42` set before `Promise.reject(new Error('x'))` or a throw gives 1 (re-checked
-2027-01-02, Node v24.16.0), so only an exit code set during the report survives. Not re-run on main
-since (no isolate-host build here; 20 commits have touched `isolate-guest/src`, `isolate-host/src` and
-the fatal path since 505b442679, #2291's head). Cause: the rejection row is isolated-vm's copy
+2027-01-02, Node v24.16.0), so only an exit code set during the report survives. All rows re-run
+2027-01-02 on main e2eef18c57: the same. Cause: the rejection row is isolated-vm's copy
 (`distribution/isolate-host-rejection-reason-copy`), the `.mjs` throw row `noteRejection` (below).
 
 Other tiers:

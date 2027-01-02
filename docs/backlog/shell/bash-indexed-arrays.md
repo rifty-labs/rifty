@@ -39,7 +39,7 @@ last rounds): `4290db5848` red rows against recorded bash 5.3.9 three ways, `18d
   `${a[i]:=x}`, `${!a[i]}`, `${a[@]@Q}`, `a[@]=x`, associative arrays; every array form of bash's own arrays
   (`GROUPS`, `BASH_SOURCE` past `[0]`, `PIPESTATUS` …), of computed names (`RANDOM`, `LINENO` …) and of names
   rifty lacks (`PPID`, at the terminal `PS1` …) — lists from live `bash` and `bash -i` 5.3.9 `compgen`.
-- Size: 15 source files +784/−150 (`expansion.ts` +196, `arithmetic.ts` +89, `shell-state.ts` +85, new
+- Size: 15 source files +783/−149 (net: `expansion.ts` +196, `arithmetic.ts` +89, `shell-state.ts` +85; new
   `runner-parts.ts` 91 taking `case` and array writes for the 800-line limit); `bash-arrays.test.ts`
   (1 155 rows), `_bash-three-ways.ts`, fixture `fixtures/bash/arrays/linux.json` (3 856 lines). On main
   `script-syntax.ts` would be 798 of 800. Toolchain start set and runner, gzip: −2 B against A (an earlier head).

@@ -5,7 +5,7 @@ title: Source Control and the editor show a repository not read now as one read 
 created: 2027-01-02
 why: The page draws an empty or old SCM snapshot with the words of a fresh read (`Working tree clean`, `No commits`, the old rows, no gutter mark), so the user takes it as the state of the disk
 user_story: As a developer with the Git tab open, I want the panel to say when it has not read the repository, but today it says `Working tree clean` while the project opens and keeps an old list beside `Source control refresh failed`.
-sources: [review of #2353 (H60, fix manager 2, 2027-01-02), probe on its head 43a13f06ad]
+sources: [review of #2353 (H60, fix manager 2, 2027-01-02), probe on its head c5e4c042fb]
 code: [apps/playground/src/components/ScmPanel.tsx, apps/playground/src/adapters/playground-app.tsx, apps/playground/src/components/editor-host-core.ts, apps/playground/src/adapters/playground-project-view.ts]
 ---
 
@@ -23,7 +23,7 @@ refused *first* read say `Git status unavailable` / `History unavailable`: `unre
   `No commits` (`ScmPanel.tsx:154,261`) for every project, healthy ones too. How long: not measured.
 - **A refresh that failed after a good read.** The panel keeps the last read (deliberate:
   `ScmPanel.tsx:135`; unit row `ScmPanel.test.tsx:71` "a failed refresh keeps the last read" pins
-  `Working tree clean` under degraded). Browser probe on #2353's head (Chromium, project-files
+  `Working tree clean` under degraded). Browser probe on #2353's c5e4c042fb (Chromium, project-files
   starter, Git tab open): `echo edited >> README.md`, then `echo '[broken' >> .git/config` → banner
   `Source control refresh failed · Retry scm`, panel unchanged: `M README.md` with `Stage` /
   `Discard`, history `Initial commit`. Nothing marks the list as old; edits after the failure do not

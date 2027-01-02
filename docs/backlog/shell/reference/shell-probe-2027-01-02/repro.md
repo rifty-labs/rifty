@@ -19,8 +19,8 @@ file reports `no Node executor configured`, not a finding). `TTY=1`: `Shell.run`
 `terminalInput`, as the terminal passes them.
 
 ```sh
-node_modules/.bin/tsx <this dir>/rifty.mts "$PWD" <this dir>/cases.json
-TTY=1 node_modules/.bin/tsx <this dir>/rifty.mts "$PWD" <this dir>/cases-tty.json
+node_modules/.bin/tsx <this dir>/rifty.mts "$PWD" <this dir>/cases.json | tr '\r' '~'
+TTY=1 node_modules/.bin/tsx <this dir>/rifty.mts "$PWD" <this dir>/cases-tty.json | tr '\r' '~'
 ```
 
 In both outputs `~` is a CR, `2| ` starts a stderr line, `[n]` is the status of the probe's own line.

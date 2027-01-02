@@ -72,8 +72,8 @@ Measure before any review, three columns (the change, #2304, main) against live:
 - count by end, status and commit apart. «Main as live word for word» hid all of design 3's: `kill: (2)` is never live's text;
 - each set red on a known bad tree first. The rows that guard are in the parity file: `its $$`, `the pid file of an earlier one`, `and its $$`.
 
-Generators, tables and the reviews: `/home/user/rifty-manager/evidence/A33/review-step2/` on the manager's machine (`gen-sweep.py`, `gen-pid.py`,
-`cmp-parts.py`, `sweep-*.txt`). The COI and no-COI specs are in the reference branch.
+Generators, tables and the reviews (`gen-sweep.py`, `gen-pid.py`, `cmp-parts.py`, `sweep-*.txt`): outside the repo, the A33 step 2
+review evidence of the fix manager. The COI and no-COI specs are in the reference branch.
 
 Not here: `sh` and SIGPIPE, SIGUSR1 (`kernel/sh-outlives-pipe-and-usr1`); a hook's bash after a key (`bash-child-after-a-key`); a
 killed `sh` or `bash`, a nested bash's `$$` (`runtime-js/killed-sh-gaps`); git killed with no hook (`killed-git-goes-on`).

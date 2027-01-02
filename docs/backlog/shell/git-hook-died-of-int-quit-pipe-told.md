@@ -29,9 +29,10 @@ Declared rows: on main one, `npx: trap '' INT, git commit, pre-commit exec npx, 
 `fixtures/shell-command-in-child-sh.json`; its record `git-hook-signals-in-a-program-sh` counts them as this task's.
 12 are off live by this line alone. 2 (`pre-push … under a sh with an INT trap`) add `error: failed to push some
 refs`: git 2.53 writes it for a pre-push that fails (exit 1 too), and live there git itself died of the group's INT,
-that record's gap; after the fix they stay off by that line. The fix turns the 15 red: 13 `differs` entries go, 2 are
-declared anew. Row 2 of `npx-after-a-key`'s table, the word #2304's rule for npx would add, goes too (as in
-`34220d11de`).
+that record's gap; after the fix they stay off by that line. 4 more rows of that fixture carry the line beside a gap of
+that record (`pre-commit bash exec hdef`, INT to the group, the `sh` or the command). The hunk below alone turns 19
+rows red (run 2027-01-02: 18 of 214 and 1 of 140): 13 `differs` entries go, 6 are declared anew. Row 2 of
+`npx-after-a-key`'s table, the word #2304's rule for npx would add, goes too (as in `34220d11de`).
 
 ## Fix
 
