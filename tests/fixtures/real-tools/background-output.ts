@@ -31,6 +31,8 @@ export const until = (file: string) => `until [ -e ${file} ]; do sleep 0.05; don
 // `$((1))`: the echo of a typed line never holds a token; none needs a word boundary (rifty's `^C` has no newline).
 const job = (name: string, waits: string, stream: string) =>
   `(${until(waits)}; echo JOB_${name}$((1))${stream === 'stderr' ? ' >&2' : ''}; touch ${name}) &`;
+// The mark is the word of the one process the key ends: between two of a shell's commands `^C` may be lost, in bash too.
+const RUNS = `sh -c 'echo UP_$((1)); exec sleep 30'`;
 const CTRL_C: Step = { after: 'UP_1', key: '\x03' };
 const ONE = { stream: 'stdout', goAfter: true, last: 'JOB_A1', left: 'A' } as const;
 
@@ -55,7 +57,7 @@ export const CELLS: Readonly<Record<string, Cell>> = Object.fromEntries([
     {
       ...ONE,
       jobs: [job('A', 'go', 'stdout')],
-      next: 'echo UP_$((1)); sleep 30',
+      next: RUNS,
       nextStep: CTRL_C,
     },
   ],
@@ -63,7 +65,7 @@ export const CELLS: Readonly<Record<string, Cell>> = Object.fromEntries([
     'its own line ended by Ctrl+C, prints after the next line | stdout | one job',
     {
       ...ONE,
-      jobs: [`${job('A', 'go', 'stdout')} echo UP_$((1)); sleep 30`],
+      jobs: [`${job('A', 'go', 'stdout')} ${RUNS}`],
       jobStep: CTRL_C,
       next: 'echo NEXT_$((1))',
     },
@@ -81,9 +83,10 @@ export function shown(text: string, marks: readonly [typed: number, ended: numbe
 /** A job prints with no line end while `cat` reads; then a tab is typed there and rubbed out. */
 export const RUBBED = 'a tab rubbed out after what a job printed on the row';
 export const RUBBED_CELL: Cell = {
-  jobs: [`(${until('go')}; printf JOB_A$((1))) &`],
+  // It lives on while the keys are typed: an ended one's `Done` would come on the row.
+  jobs: [`(${until('go')}; printf JOB_A$((1)); ${until('typed')}; touch A) &`],
   stream: 'stdout',
-  next: 'touch go; cat',
+  next: `touch go; cat; touch typed; ${until('A')}`,
   nextStep: { after: 'JOB_A1', key: 'a\tb\x7f\x7f\r\x04' },
   last: 'JOB_A1',
   left: 'A',

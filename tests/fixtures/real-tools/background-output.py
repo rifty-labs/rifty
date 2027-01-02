@@ -37,7 +37,8 @@ with tempfile.TemporaryDirectory(prefix="rifty-bg-output-") as cwd:
     marks.append(len(seen))
     if cell.get("goAfter"):
         open(os.path.join(cwd, "go"), "w").close()
-        read(lambda: cell["last"] in seen)
+        # Its file too: the directory is removed after it.
+        read(lambda: cell["last"] in seen and os.path.exists(os.path.join(cwd, cell["left"])))
     os.write(fd, b"exit\rexit\r")
     try:
         read(lambda: False, 0.3)
