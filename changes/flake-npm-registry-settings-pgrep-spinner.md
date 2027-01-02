@@ -1,0 +1,1 @@
+- Test: the browser-unit row «pgrep of a running npm of the image has no key of its command line» turns npm's spinner off in the `.npmrc` it writes (`progress=false`). A frame of a background `npm view` could come into what the terminal showed for `pgrep` and redden it (#2371). What it expects is unchanged.
