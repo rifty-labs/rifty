@@ -1,0 +1,49 @@
+PR #2359 (draft, held), head bfa63914e2: main 1afae58fbb with the PR merged into it, Node v24.16.0, npm 11.21.3, Chromium of Playwright 1.60.0, Linux x64, 2027-01-02
+
+# toolchain-install.no-coi.spec.ts
+1 | a required package with a script | project's .npmrc | npm | exit 0, plain and scripted there, no script ran
+1 | a required package with a script | user's .npmrc | npm | exit 0, plain and scripted there, no script ran
+1 | an optional package with a script | project's .npmrc | npm | exit 0, plain and scripted there, no script ran
+1 | an optional package with a script | user's .npmrc | npm | exit 0, plain and scripted there, no script ran
+1 | the project's own postinstall | project's .npmrc | npm | exit 0, plain there, no script ran
+1 | the project's own postinstall | user's .npmrc | npm | exit 0, plain there, no script ran
+1 | a required package with a script | project's .npmrc | typed npm install | exit 0, plain and scripted there, no script ran
+1 | a required package with a script | project's .npmrc | toolchain.install | resolves, plain and scripted there, no script ran
+1 | a required package with a script | user's .npmrc | typed npm install | exit 0, plain and scripted there, no script ran
+1 | a required package with a script | user's .npmrc | toolchain.install | resolves, plain and scripted there, no script ran
+1 | an optional package with a script | project's .npmrc | typed npm install | exit 0, plain and scripted there, no script ran
+1 | an optional package with a script | project's .npmrc | toolchain.install | resolves, plain and scripted there, no script ran
+1 | an optional package with a script | user's .npmrc | typed npm install | exit 0, plain and scripted there, no script ran
+1 | an optional package with a script | user's .npmrc | toolchain.install | resolves, plain and scripted there, no script ran
+1 | the project's own postinstall | project's .npmrc | typed npm install | exit 0, plain there, no script ran
+1 | the project's own postinstall | project's .npmrc | toolchain.install | resolves, plain there, no script ran
+1 | the project's own postinstall | user's .npmrc | typed npm install | exit 0, plain there, no script ran
+1 | the project's own postinstall | user's .npmrc | toolchain.install | resolves, plain there, no script ran
+2 | plain | the same project | npm | exit 0 | index.js changed
+2 | plain | the same project, a second install | npm | exit 0, exit 0 | index.js changed
+2 | plain | a copy by fs.cpSync | npm | exit 0 | index.js changed
+2 | plain | a copy by cp -r | npm | exit 0 | index.js changed
+2 | scripted | the same project | npm | exit 0 | index.js changed
+2 | scripted | the same project, a second install | npm | exit 0, exit 0 | index.js changed
+2 | scripted | a copy by fs.cpSync | npm | exit 0 | index.js changed
+2 | scripted | a copy by cp -r | npm | exit 0 | index.js changed
+2 | plain | the same project | typed npm install | exit 0 | index.js changed
+2 | plain | the same project | toolchain.install | resolves, stderr "" | index.js changed
+2 | plain | the same project, a second install | typed npm install | exit 0, exit 0 | index.js changed
+2 | plain | the same project, a second install | toolchain.install | resolves, resolves, stderr "" | index.js published
+2 | plain | the same project, a new session | typed npm install | exit 0 | index.js changed
+2 | plain | the same project, a new session | toolchain.install | resolves, stderr "" | index.js published
+2 | plain | a copy by fs.cpSync | typed npm install | exit 0 | index.js published
+2 | plain | a copy by fs.cpSync | toolchain.install | resolves, stderr "" | index.js published
+2 | plain | a copy by cp -r | typed npm install | exit 0 | index.js published
+2 | plain | a copy by cp -r | toolchain.install | resolves, stderr "" | index.js published
+2 | scripted | the same project | typed npm install | exit 0 | index.js changed
+2 | scripted | the same project | toolchain.install | resolves, stderr "" | index.js changed
+2 | scripted | the same project, a second install | typed npm install | exit 0, exit 0 | index.js changed
+2 | scripted | the same project, a second install | toolchain.install | resolves, resolves, stderr "" | index.js published
+2 | scripted | the same project, a new session | typed npm install | exit 0 | index.js changed
+2 | scripted | the same project, a new session | toolchain.install | resolves, stderr "" | index.js published
+2 | scripted | a copy by fs.cpSync | typed npm install | exit 0 | index.js published
+2 | scripted | a copy by fs.cpSync | toolchain.install | resolves, stderr "" | index.js published
+2 | scripted | a copy by cp -r | typed npm install | exit 0 | index.js published
+2 | scripted | a copy by cp -r | toolchain.install | resolves, stderr "" | index.js published
