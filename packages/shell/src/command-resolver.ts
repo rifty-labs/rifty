@@ -160,7 +160,7 @@ export class CommandResolver {
    * file on `PATH` with its execute bit (debianutils `which`, dash), a bash's `command -v` else the
    * first file, unless a directory of the name comes before it; the terminal's upward `.bin` after
    * `PATH`, not for `command -p` (`standard`). A name with `/`: that file by the same bit, to dash's
-   * `command -v` (`bash: false`) whatever its mode.
+   * `command -v` whatever its mode. `bash`: `command -v`'s, whether its shell is a bash; `which`: absent.
    */
   locate(
     name: string,
@@ -184,11 +184,13 @@ export class CommandResolver {
     const own = skip ? undefined : this.registered.get(name);
     if (own) return { kind: 'registered', command: own };
     const fs = this.fileSystem();
+    const miss = { kind: 'miss', reason: 'bare' } as const;
+    // A bash process among `/bin/sh`'s (`bash -c`) is bash; a nameless `binSh` shell is dash.
+    const lax = bash && (!this.binSh || this.bash);
     if (name.includes('/')) {
       const direct = this.resolveDirect(name, cwd);
-      const named =
-        direct.kind !== 'file' || bash === false || executable(fs.statSync(direct.path));
-      return named ? direct : { kind: 'miss', reason: 'bare' };
+      const any = direct.kind !== 'file' || (bash !== undefined && !lax);
+      return any || executable(fs.statSync(direct.path)) ? direct : miss;
     }
     let first: CommandResolution | undefined;
     const found = (
@@ -209,7 +211,7 @@ export class CommandResolver {
         if (reached.kind === 'file') {
           const file = found(reached.path, spelled, 'path', reached.stat ?? {});
           if (file) return file;
-        } else if (reached.kind === 'dir') first ??= { kind: 'miss', reason: 'bare' };
+        } else if (reached.kind === 'dir') first ??= miss;
         else if (reached.kind === 'missing' && reached.path) {
           const dir = programDirName(reached.path) ?? '';
           const program =
@@ -224,11 +226,10 @@ export class CommandResolver {
       const stat = fs.statSyncOrNull(candidate);
       const file = stat?.isFile ? found(candidate, candidate, 'bin', stat) : undefined;
       if (file) return file;
+      if (stat?.isDirectory) first ??= miss;
       if (dir === '/') break;
     }
-    // A bash process among `/bin/sh`'s (`bash -c`) is bash; a nameless `binSh` shell is dash.
-    const lax = bash && (!this.binSh || this.bash);
-    return (lax && first) || { kind: 'miss', reason: 'bare' };
+    return (lax && first) || miss;
   }
 
   /** POSIX `PATH` search; `null` when `PATH` is unset or holds no such file. */
