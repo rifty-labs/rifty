@@ -25,8 +25,8 @@ gap. The line is `node a.js || echo after > after`; without the replacement it e
   `{ name: 'Error', message }`.
 - `declaredGapCause` beside them asks neither: `isNativeError` and the saved `isPrototypeOf`.
 
-The first in a package's install script: the installer takes the gap for the script's failure, `npm install` ends `failed` over a finished
-install, and the line goes on (`npm-client/optional-script-gap-undoes-install`, case 4).
+The first in an install script of an optional package: the installer takes the gap for the script's failure, `npm install` ends `failed` over a
+finished install, and the line goes on (`npm-client/optional-script-gap-undoes-install`, case 4).
 
 Pinned: `no-coi-gap-replaced-built-ins.spec.ts`, a row for each. One that is red has what the line without the replacement has: drop its words of
 compat and its row here; the item goes with the last. The realm the programs share is `distribution/no-coi-node-process-realm`; what rifty's own

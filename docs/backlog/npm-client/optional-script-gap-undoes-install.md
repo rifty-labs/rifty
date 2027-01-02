@@ -15,7 +15,7 @@ Audit D03, second half (the first: PR #2144). npm 11.21.3 on Node v24.16.0: an o
 fails leaves, one whose script passes stays; the install completes, exit 0. The gap is a `NotImplementedError` in that script, measured with
 `worker_threads.Worker`: with options Node refuses too, and with a Worker Node runs.
 
-**An install the shell runs** (`npm install`, `npm ci`), rifty without COI, Chromium: `failed`, `exitCode: null`, the gap; package.json, the lock and
+**A command of the shell that installs** (`npm install`, `npm ci`, `npm uninstall` of another package), rifty without COI, Chromium: `failed`, `exitCode: null`, the gap; package.json, the lock and
 `node_modules` are as before the command (after `npm ci` no `node_modules`). What scripts wrote elsewhere in the project stays. The next install
 meets the gap again; after an undone `npm install x@2.0.0` the one that stays is 1.0.0, and later installs end 0 with it. With `npm uninstall` of what
 has the gap the tree is npm's, but for a command it shares with another package (ADR-0633).
@@ -24,22 +24,28 @@ Where: `cutLineAtGap` (`no-coi-project-command.ts`) throws a `ShellCommandLifecy
 host, not as the script's exit, and `installer.ts` undoes the tree. The realm that met the gap runs no further `node`
 (`no-coi.nodeAfterLiveExit`).
 
-**Not so**, each on `main` 4fa6782312, 5 runs of each chain, the same each time, npm beside. 1–3 are silent: exit 0, and no
-output says what is missing.
+**Not so**, 5 runs of each chain, the same each time, npm beside, `main` 4fa6782312 (5 and the other forms of 4: 1727b2566e). 1–3 and 5 are
+silent: exit 0, and no output says what is missing.
 
 | | Chain | npm | rifty |
 |---|---|---|---|
 | 1 | `bundles-gap` has in its tarball an optional package whose script has the gap. A program runs `spawn('npm', ['install'])` | the bundled one is there | it is gone, and **stays gone** after `npm install`, `npm install other`, `npm uninstall blank`, `npm install --ignore-scripts`, `npm install` again after that, `npm install --force`, all exit 0; the locks name it |
 | 2 | `plain` and an optional package with the gap both have the command `plain`. A program's install, then `npm install --ignore-scripts` | `.bin/plain` is `plain`'s | it is the other package's, after one more `npm install` too |
 | 3 | `builds` (required) writes `built.js` in its script; an optional package has the gap. `npm install` (undone), then `npm install --ignore-scripts` | `built.js` is there, from the first | it is not, after one more `npm install` neither: that runs no script again |
-| 4 | the script puts its own `Error[Symbol.hasInstance]` first. `npm install; echo after > after` | 0, without the package | `failed` with the gap, but **nothing is undone**: the tree is npm's, and `after` is written |
+| 4 | an optional package's script fails in Node too, and first replaces `Error[Symbol.hasInstance]` so that it denies rifty's errors. `npm install; echo after > after` | 0, without the package | `failed` with the gap, but **nothing is undone**: the tree is npm's, and `after` is written |
+| 5 | an optional package's script writes `built.js` only where there is no package-lock.json, then meets the gap. A program's install, then `npm install` | `built.js` is there, from the first | the package is back, `built.js` is not; the same after `npm install other`, `npm uninstall blank`, `npm install --ignore-scripts`, `npm install --force` |
 
 - 1: npm does the same with an optional package whose script fails: with `process.exit(1)` in that script npm and rifty leave the same trees, after
   each of these commands. The difference is one: the child's npm gets the gap as the script's exit 1, so a script that passes in Node counts as failed.
-  A package with an archive of its own goes the same way, but the next `npm install` of the shell meets the gap, loud. What brings a bundled one back: `npm ci --ignore-scripts`; `npm install` without `node_modules` ends with the gap.
+  A package with an archive of its own goes the same way, but the next `npm install` of the shell meets the gap, loud, unless its script
+  no longer comes to it: 5. A project's script that runs after sees the tree without the package: what it writes then stays, after `npm uninstall` of
+  the package too. What brings a bundled one back: `npm ci --ignore-scripts`; `npm install` without `node_modules` ends with the gap.
 - 2: with `process.exit(1)` in the script rifty answers the same: `launcher-of-a-failed-optional-claimant`.
 - 3: `npm uninstall` of what has the gap, instead of `--ignore-scripts`, builds `built.js`; after `--ignore-scripts` it takes an empty `node_modules` besides.
-- 4: `shell/line-end-known-by-replaceable-built-ins`.
+- 4: the gap is the script's failure in the shell too, as in 1. Where Node passes the script the package is gone and npm has it; of a required package the
+  install is undone; after it another package's script with `node` is refused, an optional one goes, a required one undoes the install
+  (5 runs each). `shell/line-end-known-by-replaceable-built-ins`.
+- 5: any file the first install left does for the lock, one another package's `postinstall` writes too.
 
 On the last source of PR #2279 (1 run): 1, 2 and 4 as on `main`, 3 as npm.
 
@@ -72,14 +78,21 @@ is bundled in another's tarball too; npm runs nothing again of an owner that did
 
 `tests/no-coi/no-coi-optional-script-gap-chains.spec.ts`: a form of the package × the first command × the next ones. Each row is npm's tree, a
 declared difference with its paths, the gap with the tree as before, or a refusal. The blocking part has the forms of the earlier rounds and a row
-for each of 1–3 above (4: `no-coi-gap-replaced-built-ins.spec.ts`); the full run, outside the gate, has the five cases of the table and the other
-forms of the last review too. A change that lets the install go on starts from it, not from one command a row: in its full run against `main` both
+for each of 1–3 and 5 above (4: `no-coi-gap-replaced-built-ins.spec.ts`); the full run, outside the gate, has the five cases of the table in §Tried
+and seven more forms. A change that lets the install go on starts from it, not from one command a row: in its full run against `main` both
 stay at 0: `main` has npm's tree and the change does not; `main` is loud and the change ends 0 over a tree that is not npm's. Where `main`
 ends 0 over a tree that is not npm's, neither asks: the rows marked as different do.
 
 The blocking part on the last source of PR #2279 (1 run) is red in four of the five cases of the table, 8 rows; the fourth case is in the full run
 alone. Two declared differences are red there too, as they went: 3 above, and a version with the gap that is installed.
 
-Not in the map, each a new row first: a program of the project after the install (`npm run build` that looks for the package: npm `native`, `main`
-fails, PR #2279 `fallback`), a workspace, an alias, a peer, a script that runs npm itself, a gap other than `worker_threads.Worker`, and any new
-form of the state before the first command (a file a script writes, a name two packages share).
+Not in the map, each a new row first. Measured in the reviews of PR #2279:
+
+- a program of the project after the install: `npm run build` that looks for the package (npm `native`, `main` fails, PR #2279 `fallback`);
+- a script that makes a new file of the project, then `npm ci --ignore-scripts` (npm 0 with the file, `main` `EUSAGE`, PR #2279 0 without it);
+- a `file:` directory that needs the package with the gap, a workspace, an alias, a peer, an owner with the gap itself and a package in its tarball;
+- package.json or a lock changed or deleted between the commands; a script that swallows the refusal of a later `node` (`… || true`, a pipe);
+- a script that runs npm itself; a Stop while the scripts run.
+
+Nor: a gap other than `worker_threads.Worker`, and any new form of the state before the first command (a file a script writes, a name two packages
+share).
