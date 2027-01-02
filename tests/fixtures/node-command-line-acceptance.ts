@@ -1,14 +1,27 @@
 /** The `node` lines of ordinary projects: an env file, a preload, `NODE_OPTIONS`, `--check`, a `#!`
  * line with options, one-liners over builtin modules, and the options children start with. */
 export const COMMAND_LINE_FILES: Readonly<Record<string, string>> = {
-  'package.json':
-    '{"name":"command-line","imports":{"#db":{"development":"./dev.js","default":"./prod.js"}}}\n',
+  'package.json': JSON.stringify({
+    name: 'command-line',
+    imports: { '#db': { development: './dev.js', default: './prod.js' } },
+    scripts: {
+      start: 'node --run show -- more',
+      show: 'node run.js fixed',
+      three: 'exit 3',
+      upper: 'node upper.js',
+    },
+  }),
   '.env': '# service\nPORT=4000\nexport NAME="my app" # quoted\nLOG=info\n',
   '.env.local': "NAME='local'\n",
   '.env.preload': 'NODE_OPTIONS="-r ./instrument.js"\n',
   'app.js': `const { PORT, NAME, LOG } = process.env;
 console.log(PORT, NAME, LOG, globalThis.instrumented, process.execArgv.join(' '), process.argv.slice(2));
 `,
+  'run.js': `const { NODE_RUN_SCRIPT_NAME, NODE_RUN_PACKAGE_JSON_PATH, PATH } = process.env;
+console.log(process.argv.slice(2).join(), NODE_RUN_SCRIPT_NAME, NODE_RUN_PACKAGE_JSON_PATH === __dirname + '/package.json', PATH.length > 1);
+`,
+  'upper.js':
+    "process.stdin.setEncoding('utf8').on('data', (text) => process.stdout.write(text.toUpperCase()));\n",
   'instrument.js': "globalThis.instrumented = require('./package.json').name;\n",
   'db.js': "console.log(require('#db'));\n",
   'dev.js': "module.exports = 'dev';\n",
@@ -87,6 +100,14 @@ export function splitTold(out: string): { readonly told: readonly string[]; read
 }
 
 export const COMMAND_LINES: readonly string[] = [
+  // A package.json script by Node itself, from a script of npm's and below another one.
+  'npm start --silent',
+  "node --run show -- a 'b c' '$HOME'",
+  'node --run start',
+  'node --run show dropped',
+  'node --run three',
+  'echo given | node --run upper',
+  'node --run show > shown.txt && cat shown.txt',
   'node --env-file=.env app.js one --two',
   'node --env-file .env --env-file=.env.local app.js',
   'NAME=shell node --env-file=.env --env-file-if-exists=.env.local app.js',

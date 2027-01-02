@@ -52,7 +52,12 @@ export function classifyNodeInvocation(args: readonly string[]): NodeInvocation 
   const { execArgv, positionals, values, error, gap } = parseNodeCommandLine(args);
   if (error !== null) return { kind: 'usageError', message: error };
   // Node's order, whatever the line's.
-  if (values.get('--run')) throw nodeOptionGap('--run');
+  // Of a started process (`node-entry.ts`): its arguments are what follows the first `--`, wherever that is.
+  if (values.get('--run')) {
+    const end = args.indexOf('--');
+    const scriptArgs = end === -1 ? [] : args.slice(end);
+    return { kind: 'eval', source: '', print: false, execArgv, scriptArgs };
+  }
   if (values.get('--version') === true) return { kind: 'version' };
   if (values.get('--completion-bash') === true) throw nodeOptionGap('--completion-bash');
   if (values.get('--v8-options') === true) return { kind: 'v8Options' };

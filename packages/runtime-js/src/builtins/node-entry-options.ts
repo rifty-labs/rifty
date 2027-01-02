@@ -75,6 +75,11 @@ export function startNodeProcess(vfs: FsSync, cwd: string): WatchedLine | undefi
     process?.stderr?.write(message);
     process?.exit?.(9);
   }
+  // Node reads no further: a named env file has to be there, and gives nothing.
+  if (values.has('--run')) {
+    installNodeStartupOptions(values);
+    return undefined;
+  }
   if (gap !== null) throw nodeOptionGap(gap);
   // The program is behind the line's options (`classifyNodeInvocation`); a Worker takes no `--watch`.
   const [program] = worker || values.get('--watch') !== true ? [] : positionals;
