@@ -48,6 +48,10 @@
     async () => `${await element('script', { src: at('/js', 'script') })} ${self.ran}`,
   );
   await row('css', () => element('link', { rel: 'stylesheet', href: at('/css', 'css') }));
+  // Its `Referer` is the style sheet's.
+  await row('css-imports', () =>
+    element('link', { rel: 'stylesheet', href: at('/css-imports', 'css-imports') }),
+  );
   await row('module', () => element('script', { type: 'module', src: at('/mod', 'module') }));
   await row('import', async () => (await import(at('/mod', 'import'))).default);
   let events;
@@ -89,9 +93,18 @@
   // Not the program's: as before.
   await row('nobody', () => asked(`http://localhost:${N}/api?k=nobody`));
   await row('machine', () => asked(`http://localhost:${Q}/api?k=machine`));
+  // No CORS asked, no CORP told: a page with COEP has it from the browser, not from a service worker without.
+  await row('machine-script', () =>
+    element('script', { src: `http://localhost:${Q}/js?k=machine-script` }),
+  );
   await row('closed', () => asked(`http://localhost:${C}/api?k=closed`));
   await row('sub-localhost', () => asked(`http://foo.localhost:${B}/api?k=sub-localhost`));
   await row('own', () => asked('/api?k=own'));
+  await row('own-origin', () =>
+    asked(`http://localhost:${A}/api?k=own-origin`, { referrerPolicy: 'origin' }),
+  );
+  // Not told by `k`: Chromium asks again over a connection it had.
+  await row('drop', () => asked(`${b}/drop`));
   if (query.has('preview'))
     await row('preview', () => asked(`${location.origin}/preview/${B}/api?k=preview`));
   // Declared: no CORS here (compat "Whose request a server of the preview is told").

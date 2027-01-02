@@ -114,10 +114,10 @@ export async function previewLoopbackInNode(
 /**
  * Node's answer as the preview gives it: what compat "Whose request a server of the preview is told" declares. No
  * CORS: an answer without its headers is read, a header it does not expose too, the type is `basic`, no `OPTIONS`
- * goes first; a request another port sent back to the page's own says `same-origin` and no `Origin`. `*.localhost`
- * is the user's machine (ADR-0676): the witness answers there.
+ * goes first; a request another port sent back to the page's own says `same-origin`, no `Origin` and, on a site with
+ * TLS, the page's path. `*.localhost` is the user's machine (ADR-0676): the witness answers there.
  */
-export function previewLoopbackInPreview(node: LoopbackAnswer): LoopbackAnswer {
+export function previewLoopbackInPreview(node: LoopbackAnswer, tls = false): LoopbackAnswer {
   const rows = { ...node.rows };
   const seen = { ...node.seen };
   const declared: [string, string, string][] = [
@@ -130,7 +130,9 @@ export function previewLoopbackInPreview(node: LoopbackAnswer): LoopbackAnswer {
   seen.preflight = (seen.preflight ?? []).filter((line) => !line.startsWith('OPTIONS '));
   const back = seen['redirect-back-2']?.[0];
   if (back !== undefined)
-    seen['redirect-back-2'] = [back.replace(/ null (.*) same-site /, ' - $1 same-origin ')];
+    seen['redirect-back-2'] = [
+      back.replace(/ null (\S+) (.*) same-site /, ` - $1${tls ? '?' : ''} $2 same-origin `),
+    ];
   const hosts = Object.keys(rows).filter((k) => k.startsWith('spelling '));
   for (const [k, id] of [
     ['sub-localhost', 'sub-localhost'],

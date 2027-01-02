@@ -125,7 +125,7 @@ function install(
     );
   /** Undefined: the SW left the request alone. */
   const fetchEvent = (path: string, init: Navigation = {}): Promise<Response> | undefined => {
-    const request = new Request(`http://x${path}`, {
+    const request = new Request(/^http:/.test(path) ? path : `http://x${path}`, {
       method: init.method ?? 'GET',
       headers: init.origin ? { origin: init.origin } : {},
     });
@@ -833,6 +833,58 @@ describe('a document without an address (`about:srcdoc`)', () => {
     const answer = await sw.fetchEvent('/api/x', { clientId: 'child' });
     expect(await answer?.text()).toBe('network');
     expect(sw.fetchEvent('/api/x', { clientId: 'host' })).toBeUndefined();
+  });
+});
+
+describe('a request of the program at 5173 to another loopback port', () => {
+  const byGuest = { clientId: 'guest' };
+  const tabs = (shell = host()) => {
+    const other = host('other');
+    const sw = install([shell, other, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [5173, 3000]);
+    sw.ready(other, [3000]);
+    return sw;
+  };
+
+  it("is its project's, whoever else listens there", async () => {
+    const answer = await tabs().fetchEvent('http://localhost:3000/api', byGuest);
+    expect(await answer?.text()).toBe('3000 /api');
+  });
+
+  it('goes where it went if another project or another tab alone listens there', async () => {
+    const shell = host();
+    const other = host('other');
+    const sw = install([shell, other, page('guest', 'http://x/preview/5173/')]);
+    sw.ready(shell, [5173], 'left');
+    sw.ready(shell, [3000], 'right');
+    sw.ready(other, [3001]);
+    for (const port of [3000, 3001]) {
+      const answer = await sw.fetchEvent(`http://localhost:${port}/api`, byGuest);
+      expect(await answer?.text()).toBe('network');
+    }
+  });
+
+  it("is the browser's own where no window names the port: the service worker leaves it alone", async () => {
+    const sw = tabs();
+    // For its first two seconds it does not know yet.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000);
+    expect(sw.fetchEvent('http://localhost:3999/api', byGuest)).toBeUndefined();
+  });
+
+  it('fails as a connection does where the server ends it without an answer', async () => {
+    const shell: FakeClient = {
+      ...host(),
+      postMessage: (_, [port] = []) =>
+        (port as MessagePort).postMessage({
+          status: 502,
+          statusText: '',
+          headers: {},
+          body: new TextEncoder().encode('socket hang up'),
+          transportError: 'bridge',
+        }),
+    };
+    const answer = await tabs(shell).fetchEvent('http://localhost:3000/api', byGuest);
+    expect(answer?.type).toBe('error');
   });
 });
 

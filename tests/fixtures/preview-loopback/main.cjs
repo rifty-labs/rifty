@@ -29,7 +29,7 @@ const answer = (me) => (req, res) => {
   const h = req.headers;
   const at = (port) => (port === A ? 'A' : port === B ? 'B' : port);
   const named = (text) =>
-    text?.replace(/:(\d+)(?=\/|$)/g, (_, port) => `:${at(Number(port))}`).replace(/\?.*/, '');
+    text?.replace(/:(\d+)(?=\/|$)/g, (_, port) => `:${at(Number(port))}`).replace(/\?.*/, '?');
   if (k) {
     seen[k] ??= [];
     seen[k].push(
@@ -62,6 +62,9 @@ const answer = (me) => (req, res) => {
     return res.writeHead(200, { 'content-type': type.js }).end(`self.ran = '${me} ran';`);
   if (path === '/mod')
     return res.writeHead(200, { 'content-type': type.js }).end(`export default '${me}';`);
+  if (path === '/drop') return req.socket.destroy();
+  if (path === '/css-imports')
+    return res.writeHead(200, { 'content-type': type.css }).end(`@import '/css?k=${k}-2';`);
   if (path === '/css')
     return res.writeHead(200, { 'content-type': type.css }).end('i { color: red }');
   if (path === '/img')

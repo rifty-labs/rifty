@@ -121,4 +121,16 @@ describe('browserHeaders', () => {
       expect(headers.origin).toBe('http://localhost:4000');
     },
   );
+
+  it('what a style sheet or a module of another port asks for names it, as the browser said', () => {
+    const referrer = 'http://localhost:3000/app.css?v=1';
+    expect(told({ from: 4000, referrer }).referer).toBe(referrer);
+    expect(told({ from: 3000, referrer: 'http://localhost:4000/' }).referer).toBe(
+      'http://localhost:4000/',
+    );
+  });
+
+  it.each(['origin', 'strict-origin'])('`%s` tells no path to the own port either', (policy) => {
+    expect(told({ from: 3000, referrer: PAGE, policy }).referer).toBe('http://localhost:3000/');
+  });
 });

@@ -87,6 +87,7 @@ test("a preview page's fetch, XHR, subresources and Workers to http://localhost:
     expect(machine.heard.sort()).toEqual([
       'GET /api?k=closed HTTP/1.1',
       'GET /api?k=machine HTTP/1.1',
+      'GET /js?k=machine-script HTTP/1.1',
     ]);
     // The preview's own address of the other port, as before.
     const { preview, ...rows } = answer.rows;

@@ -82,8 +82,9 @@ for (const tls of [false, true])
       expect(machine.heard.sort()).toEqual([
         'GET /api?k=closed HTTP/1.1',
         'GET /api?k=machine HTTP/1.1',
+        'GET /js?k=machine-script HTTP/1.1',
       ]);
-      const expected = previewLoopbackInPreview(node);
+      const expected = previewLoopbackInPreview(node, tls);
       // The preview's own address of the other port, as before.
       expect(answer.rows.preview).toBe('200 B /api');
       const { preview: _, ...rows } = answer.rows;
