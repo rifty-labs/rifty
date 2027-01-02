@@ -1,3 +1,4 @@
+import type { EsmJob } from './esm-job-types.ts';
 import type { LinkedExports } from './linked-exports.ts';
 import { deleteInstances } from './resolved-module-read.ts';
 import type { ModuleKind } from './resolver.ts';
@@ -64,6 +65,16 @@ export class ModuleRegistry {
   private readonly records: Map<string, ModuleRecord> = new Map();
   /** Of the ES modules linked so far. None outlives a dropped ES module: which of them lead to it is not known. */
   linkedExports: LinkedExports = new Map();
+  /** ES modules whose transitive ESM closure is present, prepared, instantiated, and evaluated. */
+  readyEsm: Set<EsmJob> = new Set();
+  /** Transitive top-level-await reachability per ES module. */
+  esmHasTla: Map<EsmJob, boolean> = new Map();
+
+  private resetEsmGraphCaches(): void {
+    this.linkedExports = new Map();
+    this.readyEsm = new Set();
+    this.esmHasTla = new Map();
+  }
 
   has(id: string): boolean {
     return this.records.has(id);
@@ -93,7 +104,7 @@ export class ModuleRegistry {
 
   clear(): void {
     this.records.clear();
-    this.linkedExports = new Map();
+    this.resetEsmGraphCaches();
   }
 
   /**
@@ -120,13 +131,13 @@ export class ModuleRegistry {
       this.clear();
       return;
     }
-    if (this.records.get(id)?.kind === 'esm') this.linkedExports = new Map();
+    if (this.records.get(id)?.kind === 'esm') this.resetEsmGraphCaches();
     this.records.delete(id);
   }
 
   /** Drops a file's records: of an ES module, one per URL it was imported by. */
   invalidateFile(id: string): void {
-    this.linkedExports = new Map();
+    this.resetEsmGraphCaches();
     deleteInstances(this.records, id);
   }
 }
