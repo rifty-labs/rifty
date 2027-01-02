@@ -50,17 +50,22 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-glob-after-substitution`.
 - **Bash's other own variables** are empty as text (`[[ -z $BASH_VERSION ]]` is true) and `[ -v PPID ]` is false. At
   the terminal: `_`, `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ARGC`, `BASH_ARGV0`, `BASH_COMMAND`,
-  `BASH_EXECUTION_STRING`, `BASH_LOADABLES_PATH`, `BASH_MONOSECONDS`, `BASH_SUBSHELL`, `BASH_VERSINFO`,
+  `BASH_ARGV`, `BASH_LINENO` in a function, `BASH_LOADABLES_PATH`, `BASH_MONOSECONDS`, `BASH_SUBSHELL`, `BASH_VERSINFO`,
   `BASH_VERSION`, `COMP_WORDBREAKS`, `DIRSTACK`, `EPOCHREALTIME`, `GROUPS`, `HISTCMD`, `HISTFILE`,
   `HISTFILESIZE`, `HISTSIZE`, `HOSTNAME`, `HOSTTYPE`, `MACHTYPE`, `MAILCHECK`, `OPTERR`, `OPTIND`, `PIPESTATUS`,
   `PPID`, `PS1`, `PS2`, `SHELLOPTS`, `SHLVL`, `SRANDOM`, and `SHELL`, `TERM`, `COLUMNS`, `LINES` the environment
   lacks; in `bash -c` and a bash file `BASH_LOADABLES_PATH`, `BASH_MONOSECONDS`, `COMP_WORDBREAKS`, `HISTCMD`,
-  `OPTERR`, and `SHELL`, `TERM` the same way. An arithmetic operand of `[[ … ]]` refuses each by name when it is
-  reached (`shell.special-parameter`), `((…))` and `$((…))` those that are numbers, but for a terminal's
-  `MAILCHECK`, `HISTSIZE`, `HISTFILESIZE` and `HISTCMD`, which count as 0;
+  `OPTERR`, and `SHELL`, `TERM` the same way. An arithmetic operand of `[[ … ]]` refuses each by name
+  (`shell.special-parameter`), `((…))` and `$((…))` those that are numbers, but for a terminal's `MAILCHECK`,
+  `HISTSIZE`, `HISTFILESIZE`, `HISTCMD`, `BASH_ARGC` and `_`, which count as 0;
   `~+`, `~-` and `~user` stay text. `differs-shell-variables`.
+- **A wrong number, not told** (to fix: `expansion.ts`, `asks` and `number`): at the terminal `${COLUMNS:-80}`, `${LINES:-24}`
+  and their `:+`, `:=`, `:?` take the operand's word where bash has the window's size, in `[[ … -lt … ]]` and `$((…))`;
+  `$((…))` and `${x:…:…}` inside an operand of `[[ … -lt … ]]` read a name bash holds as empty
+  (`[[ $((${BASH_VERSION%%.*})) -lt 4 ]]` is true at the terminal).
 - **Assigning a name bash keeps to itself** makes an ordinary variable: `SHELLOPTS=3`, `BASHOPTS=3` (bash:
-  readonly, the line ends), `BASH_ARGC=3`, `BASH_ARGV=3`, `BASH_LINENO=3`, `_=3` (bash: no effect).
+  readonly, the line ends), `BASH_ARGC=3`, `BASH_ARGV=3`, `BASH_LINENO=3`, `BASH_COMMAND=3`, `HISTCMD=3`,
+  `DIRSTACK=3`, `((GROUPS = 3))`, `_=3` (bash: no effect).
 - **How many numbers of a seed** some forms take: `${RANDOM:0:2}`, `${RANDOM#1}`, `${RANDOM/1/x}` and
   `${RANDOM^}` one, bash three; `RANDOM=7 cmd` and `export -n RANDOM` none, bash one; `local RANDOM` none, bash four. `RANDOM+=1` adds
   to the seed or the number the shell itself read last, not to one read in `x=$RANDOM cmd` or

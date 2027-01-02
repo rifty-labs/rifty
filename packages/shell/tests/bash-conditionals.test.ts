@@ -564,6 +564,15 @@ it('a name unset by the line is 0 in an operand, a given one its value', async (
   });
 });
 
+/** backlog/shell/bash-line-differences: a fix reds them. An interactive bash, 120 columns: 1, 1. */
+it.each(['[[ ${COLUMNS:-80} -lt 100 ]]', '[[ $((${BASH_VERSION%%.*})) -lt 4 ]]'])(
+  'a terminal answers %s from the empty name (declared)',
+  async (line) => {
+    const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV });
+    expect(await sh.run(line)).toMatchObject({ stderr: '', exitCode: 0 });
+  },
+);
+
 describe('a name bash keeps itself, in an expression no one reaches', () => {
   const lib = 'echo x > top\nok() { echo ok; }\nneed() { (( BASH_VERSINFO >= 4 )) || return 1; }\n';
   const shell = (): Shell => {
