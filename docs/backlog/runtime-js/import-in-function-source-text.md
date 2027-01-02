@@ -41,3 +41,54 @@ ReferenceError: __import1 is not defined
 Dedup: `function-constructor-passed-import-base` is about which module `import()` resolves from, once the text
 says `import`; `esm-import-binding-message-names` is the same leak in messages. No match in traps or §Declined
 concepts.
+
+## Tried in #2336: the source's words given back by the `toString()` mask
+
+The gap stays as declared. Branch `t3/fix-f18-function-source-text`, last head `e1c737bfc1` (main `cf3d1134e3` merged in);
+a slice of #1915. The loader's names are as long as the words and marked (`ªmport`, `ªunction`), and the mask of
+`Function.prototype.toString` (`internal/async-context-text.ts`) gives `import` and `Function` back. No source is kept.
+
+What it gives (Node v24.16.0, Chromium COI, 2027-01-02):
+
+| | main | #2336 |
+|---|---|---|
+| make-synchronous 3 given a function that loads `delay` (its README) | `ReferenceError` | as Node |
+| vite 8.0.16 with less 4.9.1, one `.less` file, `npm run build` (on `5363abe614`) | `ReferenceError: __import1 is not defined` | CSS written |
+| 107 290 functions of 2544 files of `node_modules`, text against the source | | 415 mended, 0 worse |
+
+Why closed: on main a direct `eval` of a function's text in the module that made the function works, because the text
+holds the helper's name and a direct `eval` sees it in scope. With the word given back the text is the source's, and
+what an `eval` or a `Function` inside it compiles no longer reaches the module's `import()`.
+
+`f` a module function, `eval('(' + f + ')')()`. Generated set, 4690 cells (5 function forms × what is inside × `./d.mjs`,
+`node:`, `data:` × 7 uses of the text × ES module and CommonJS): 420 mended, 870 where main = Node and #2336 is not:
+
+| inside `f` | cells | #2336 |
+|---|---|---|
+| `eval("import('./d.mjs')")`, any literal spelling | 240 | load error |
+| `new Function("return import('./d.mjs')")()`, `Function(…)`, `Function.call(…)` | 300 | `NotImplementedError` `module-loader.function-constructor-passed` |
+| the call once more inside an `eval(…)`, so the text of `f` is its literal; a plain `import()` in `f` is enough | 180 | load error |
+| the same with the `Function` forms | 150 | `NotImplementedError` |
+
+The load error is silent, code 0 and no output, when the program waits on nothing else. `5363abe614`, before main was
+merged in, gives the same answer in every cell: the change brings it, not the merge.
+
+Silent rows of the change:
+1. a text with `import()` run by `(0, eval)` or `vm.runInThisContext`: code 0, no output (main: `ReferenceError`);
+2. the first and third rows of the table above.
+
+To return: give the words back and keep what a direct `eval` of a function's text does on main, at every level of
+nesting. Proof: the set below with no cell where main = Node and the change is not. One condition in
+`function-construct-sites.ts` (rewrite a nested direct `eval`'s literal when the text itself came from an `eval`) was
+thought of, not tried; by reading it reaches the `eval` rows only, not the `Function` ones, and #2260 took nested `eval`
+out for its price (`eval-text-import.md`).
+
+Set: `reference/function-source-text-levels/` (`levels.mts` writes the programs, `levels-cmp.py` compares, `levels.txt`
+the result, `loud.case.ts` one cell alone, `run.probe.ts` the Chromium run; commands in its README). Node's 4690 answers
+rerun on 2027-01-02: the same.
+
+## Beside it on main
+
+Found by #2336's review, rerun in the parity runner on main `378cd93797` (CommonJS), Node v24.16.0; silent: `toString()` of an
+async function resets `RegExp.$1` and `RegExp.lastMatch`. `/(z)/.exec('z'); String(async () => { await 0 }); RegExp.$1` →
+Node `z`, rifty `''`.

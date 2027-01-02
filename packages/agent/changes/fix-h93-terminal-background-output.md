@@ -1,0 +1,1 @@
+- `createWorkbenchAgentHost`: the `shell` capability's result and `onOutput` hold what live background jobs of its terminal (`cmd &` of an earlier command) print while the command runs, each on its own stream.

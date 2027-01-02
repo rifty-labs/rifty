@@ -419,9 +419,12 @@ class PtySessionActor {
     return this.#state === 'open' && this.#active?.rid === rid ? this.#active : undefined;
   }
 
-  /** `note`: program output the discipline has not echoed itself (its column). */
+  /**
+   * `note`: program output the discipline has not echoed itself (its column): that of the line that
+   * reads the keys now, which an earlier line's job prints beside.
+   */
   #emitChunk(run: RunState, chunk: string, stream: PtyStream, note = true): void {
-    if (note) run.stdin.noteOutput(chunk);
+    if (note) this.#active?.stdin.noteOutput(chunk);
     this.#deps.send({
       type: 'pty:chunk',
       sid: this.#sid,

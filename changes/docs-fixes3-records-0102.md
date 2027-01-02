@@ -1,0 +1,2 @@
+- Compat `http.md`: an `Expect: 100-continue` request outside that writes part of its body and waits for the 100 waits on with no error (Node: the 100 comes, the rest goes).
+- Compat `modules.md`: a module function's text with `import()` runs again by a direct `eval` in the same module, as Node; `new Function` and `(0, eval)` of it throw; in CommonJS the name is `__riftyDynamicImport`; `Function` in place shows as `$r000000`, in texts and V8 messages.

@@ -1,0 +1,1 @@
+- Docs: compat `cmd &` says that what a job prints is shown as bash shows it, and that a line's capture (SDK `terminal.run` listener, the agent's command) gets what live jobs of its terminal print meanwhile; what is left is `docs/backlog/terminal/background-job-screen-vs-bash.md`.

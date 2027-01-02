@@ -87,3 +87,7 @@ guard nothing.
   what its page reads in `location.origin` differs: that is the site's (compat "WebSocket of a page in
   the preview").
 - A port nobody listens on is told after a second, as any socket without a server (Node: at once).
+
+## Corrections
+
+- 2027-01-02: §2 «Which server» held for sockets alone; a page's HTTP by a loopback address (`fetch`, subresources, Workers) reached the user's machine (C72). It is that port's server too, `Host` as written; an address is another site to `localhost` (`Sec-Fetch-Site: cross-site`), one no browser trusts (`0.0.0.0`, `[::]`, mapped) is told no `Sec-Fetch-*`, as Chromium does. No CORS between ports: compat "Whose request a server of the preview is told".
