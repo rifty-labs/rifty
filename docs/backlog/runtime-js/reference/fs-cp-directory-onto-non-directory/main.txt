@@ -1,0 +1,693 @@
+# main 3b44a6bb6e39bd160a12bf2a28ea5a46f56a817b (isolate-host dist built from it), 2027-01-02, Node v24.16.0
+same    cpSync · no filter · directory onto a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/0/t with directory <base>/0/s
+same    cpSync · no filter · directory onto a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/1/t with directory <base>/1/s
+same    cpSync · no filter · directory onto a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/2/t with directory <base>/2/s
+same    cpSync · no filter · directory onto a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/3/t with directory <base>/3/s
+same    cpSync · no filter · directory onto a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/4/t with directory <base>/4/s
+same    cpSync · no filter · directory onto a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/5/t with directory <base>/5/s
+same    cpSync · no filter · directory onto a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/6/t with directory <base>/6/s
+same    cpSync · no filter · directory onto a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/7/t with directory <base>/7/s
+same    cpSync · no filter · file onto a directory · none
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/8/t with non-directory <base>/8/s
+same    cpSync · no filter · file onto a directory · recursive
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/9/t with non-directory <base>/9/s
+same    cpSync · no filter · file onto a directory · force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/10/t with non-directory <base>/10/s
+same    cpSync · no filter · file onto a directory · recursive+force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/11/t with non-directory <base>/11/s
+same    cpSync · no filter · file onto a directory · errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/12/t with non-directory <base>/12/s
+same    cpSync · no filter · file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/13/t with non-directory <base>/13/s
+same    cpSync · no filter · file onto a directory · force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/14/t with non-directory <base>/14/s
+same    cpSync · no filter · file onto a directory · recursive+force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/15/t with non-directory <base>/15/s
+same    cpSync · no filter · directory onto a link to a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/16/t with directory <base>/16/s
+same    cpSync · no filter · directory onto a link to a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/17/t with directory <base>/17/s
+same    cpSync · no filter · directory onto a link to a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/18/t with directory <base>/18/s
+same    cpSync · no filter · directory onto a link to a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/19/t with directory <base>/19/s
+same    cpSync · no filter · directory onto a link to a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/20/t with directory <base>/20/s
+same    cpSync · no filter · directory onto a link to a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/21/t with directory <base>/21/s
+same    cpSync · no filter · directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/22/t with directory <base>/22/s
+same    cpSync · no filter · directory onto a link to a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/23/t with directory <base>/23/s
+same    cpSync · no filter · nested: directory onto a file · none
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/24/s/
+DIFFERS cpSync · no filter · nested: directory onto a file · recursive
+  node:    no answer, the process ended: terminate called after throwing an instance of 'std::filesystem::__cxx11::filesystem_error'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/25/t/sub'
+same    cpSync · no filter · nested: directory onto a file · force
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/26/s/
+DIFFERS cpSync · no filter · nested: directory onto a file · recursive+force
+  node:    no answer, the process ended: terminate called after throwing an instance of 'std::filesystem::__cxx11::filesystem_error'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/27/t/sub'
+same    cpSync · no filter · nested: directory onto a file · errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/28/s/
+DIFFERS cpSync · no filter · nested: directory onto a file · recursive+errorOnExist
+  node:    no answer, the process ended: terminate called after throwing an instance of 'std::filesystem::__cxx11::filesystem_error'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/29/t/sub'
+same    cpSync · no filter · nested: directory onto a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/30/s/
+DIFFERS cpSync · no filter · nested: directory onto a file · recursive+force+errorOnExist
+  node:    no answer, the process ended: terminate called after throwing an instance of 'std::filesystem::__cxx11::filesystem_error'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/31/t/sub'
+same    cpSync · no filter · nested: file onto a directory · none
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/32/s/
+DIFFERS cpSync · no filter · nested: file onto a directory · recursive
+  node:    EINVAL: EINVAL, Invalid argument '<base>/33/t'
+  isolate: ok
+same    cpSync · no filter · nested: file onto a directory · force
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/34/s/
+DIFFERS cpSync · no filter · nested: file onto a directory · recursive+force
+  node:    EINVAL: EINVAL, Invalid argument '<base>/35/t'
+  isolate: EISDIR: EISDIR: illegal operation on a directory, copyfile '<base>/35/t/sub'
+same    cpSync · no filter · nested: file onto a directory · errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/36/s/
+DIFFERS cpSync · no filter · nested: file onto a directory · recursive+errorOnExist
+  node:    EINVAL: EINVAL, Invalid argument '<base>/37/t'
+  isolate: ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/37/t/sub already exists) <base>/37/t/sub
+same    cpSync · no filter · nested: file onto a directory · force+errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/38/s/
+DIFFERS cpSync · no filter · nested: file onto a directory · recursive+force+errorOnExist
+  node:    EINVAL: EINVAL, Invalid argument '<base>/39/t'
+  isolate: EISDIR: EISDIR: illegal operation on a directory, copyfile '<base>/39/t/sub'
+same    cpSync · no filter · nested: directory onto a link to a file · none
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/40/s/
+DIFFERS cpSync · no filter · nested: directory onto a link to a file · recursive
+  node:    no answer, the process ended: terminate called after throwing an instance of 'std::filesystem::__cxx11::filesystem_error'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/41/t/sub'
+same    cpSync · no filter · nested: directory onto a link to a file · force
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/42/s/
+DIFFERS cpSync · no filter · nested: directory onto a link to a file · recursive+force
+  node:    no answer, the process ended: terminate called after throwing an instance of 'std::filesystem::__cxx11::filesystem_error'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/43/t/sub'
+same    cpSync · no filter · nested: directory onto a link to a file · errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/44/s/
+DIFFERS cpSync · no filter · nested: directory onto a link to a file · recursive+errorOnExist
+  node:    no answer, the process ended: terminate called after throwing an instance of 'std::filesystem::__cxx11::filesystem_error'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/45/t/sub'
+same    cpSync · no filter · nested: directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/46/s/
+DIFFERS cpSync · no filter · nested: directory onto a link to a file · recursive+force+errorOnExist
+  node:    no answer, the process ended: terminate called after throwing an instance of 'std::filesystem::__cxx11::filesystem_error'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/47/t/sub'
+same    cpSync · filter · directory onto a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/48/t with directory <base>/48/s
+same    cpSync · filter · directory onto a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/49/t with directory <base>/49/s
+same    cpSync · filter · directory onto a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/50/t with directory <base>/50/s
+same    cpSync · filter · directory onto a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/51/t with directory <base>/51/s
+same    cpSync · filter · directory onto a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/52/t with directory <base>/52/s
+same    cpSync · filter · directory onto a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/53/t with directory <base>/53/s
+same    cpSync · filter · directory onto a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/54/t with directory <base>/54/s
+same    cpSync · filter · directory onto a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/55/t with directory <base>/55/s
+same    cpSync · filter · file onto a directory · none
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/56/t with non-directory <base>/56/s
+same    cpSync · filter · file onto a directory · recursive
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/57/t with non-directory <base>/57/s
+same    cpSync · filter · file onto a directory · force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/58/t with non-directory <base>/58/s
+same    cpSync · filter · file onto a directory · recursive+force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/59/t with non-directory <base>/59/s
+same    cpSync · filter · file onto a directory · errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/60/t with non-directory <base>/60/s
+same    cpSync · filter · file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/61/t with non-directory <base>/61/s
+same    cpSync · filter · file onto a directory · force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/62/t with non-directory <base>/62/s
+same    cpSync · filter · file onto a directory · recursive+force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory <base>/63/t with non-directory <base>/63/s
+same    cpSync · filter · directory onto a link to a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/64/t with directory <base>/64/s
+same    cpSync · filter · directory onto a link to a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/65/t with directory <base>/65/s
+same    cpSync · filter · directory onto a link to a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/66/t with directory <base>/66/s
+same    cpSync · filter · directory onto a link to a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/67/t with directory <base>/67/s
+same    cpSync · filter · directory onto a link to a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/68/t with directory <base>/68/s
+same    cpSync · filter · directory onto a link to a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/69/t with directory <base>/69/s
+same    cpSync · filter · directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/70/t with directory <base>/70/s
+same    cpSync · filter · directory onto a link to a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory <base>/71/t with directory <base>/71/s
+same    cpSync · filter · nested: directory onto a file · none
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/72/s/
+DIFFERS cpSync · filter · nested: directory onto a file · recursive
+  node:    ENOTDIR: ENOTDIR: not a directory, lstat '<base>/73/t/sub/f'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/73/t/sub'
+same    cpSync · filter · nested: directory onto a file · force
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/74/s/
+DIFFERS cpSync · filter · nested: directory onto a file · recursive+force
+  node:    ENOTDIR: ENOTDIR: not a directory, lstat '<base>/75/t/sub/f'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/75/t/sub'
+same    cpSync · filter · nested: directory onto a file · errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/76/s/
+DIFFERS cpSync · filter · nested: directory onto a file · recursive+errorOnExist
+  node:    ENOTDIR: ENOTDIR: not a directory, lstat '<base>/77/t/sub/f'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/77/t/sub'
+same    cpSync · filter · nested: directory onto a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/78/s/
+DIFFERS cpSync · filter · nested: directory onto a file · recursive+force+errorOnExist
+  node:    ENOTDIR: ENOTDIR: not a directory, lstat '<base>/79/t/sub/f'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/79/t/sub'
+same    cpSync · filter · nested: file onto a directory · none
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/80/s/
+same    cpSync · filter · nested: file onto a directory · recursive
+  node:    ok
+same    cpSync · filter · nested: file onto a directory · force
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/82/s/
+DIFFERS cpSync · filter · nested: file onto a directory · recursive+force
+  node:    ok
+  isolate: EISDIR: EISDIR: illegal operation on a directory, copyfile '<base>/83/s/sub' -> '<base>/83/t/sub'
+same    cpSync · filter · nested: file onto a directory · errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/84/s/
+same    cpSync · filter · nested: file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/85/t/sub already exists) <base>/85/t/sub
+same    cpSync · filter · nested: file onto a directory · force+errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/86/s/
+DIFFERS cpSync · filter · nested: file onto a directory · recursive+force+errorOnExist
+  node:    ok
+  isolate: EISDIR: EISDIR: illegal operation on a directory, copyfile '<base>/87/s/sub' -> '<base>/87/t/sub'
+same    cpSync · filter · nested: directory onto a link to a file · none
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/88/s/
+DIFFERS cpSync · filter · nested: directory onto a link to a file · recursive
+  node:    ENOTDIR: ENOTDIR: not a directory, lstat '<base>/89/t/sub/f'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/89/t/sub'
+same    cpSync · filter · nested: directory onto a link to a file · force
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/90/s/
+DIFFERS cpSync · filter · nested: directory onto a link to a file · recursive+force
+  node:    ENOTDIR: ENOTDIR: not a directory, lstat '<base>/91/t/sub/f'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/91/t/sub'
+same    cpSync · filter · nested: directory onto a link to a file · errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/92/s/
+DIFFERS cpSync · filter · nested: directory onto a link to a file · recursive+errorOnExist
+  node:    ENOTDIR: ENOTDIR: not a directory, lstat '<base>/93/t/sub/f'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/93/t/sub'
+same    cpSync · filter · nested: directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Recursive option not enabled, cannot copy a directory: <base>/94/s/
+DIFFERS cpSync · filter · nested: directory onto a link to a file · recursive+force+errorOnExist
+  node:    ENOTDIR: ENOTDIR: not a directory, lstat '<base>/95/t/sub/f'
+  isolate: EEXIST: EEXIST: file already exists, lstat '<base>/95/t/sub'
+same    cp · no filter · directory onto a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/96/t with directory <base>/96/s) <base>/96/t
+same    cp · no filter · directory onto a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/97/t with directory <base>/97/s) <base>/97/t
+same    cp · no filter · directory onto a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/98/t with directory <base>/98/s) <base>/98/t
+same    cp · no filter · directory onto a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/99/t with directory <base>/99/s) <base>/99/t
+same    cp · no filter · directory onto a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/100/t with directory <base>/100/s) <base>/100/t
+same    cp · no filter · directory onto a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/101/t with directory <base>/101/s) <base>/101/t
+same    cp · no filter · directory onto a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/102/t with directory <base>/102/s) <base>/102/t
+same    cp · no filter · directory onto a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/103/t with directory <base>/103/s) <base>/103/t
+same    cp · no filter · file onto a directory · none
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/104/t with non-directory <base>/104/s) <base>/104/t
+same    cp · no filter · file onto a directory · recursive
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/105/t with non-directory <base>/105/s) <base>/105/t
+same    cp · no filter · file onto a directory · force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/106/t with non-directory <base>/106/s) <base>/106/t
+same    cp · no filter · file onto a directory · recursive+force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/107/t with non-directory <base>/107/s) <base>/107/t
+same    cp · no filter · file onto a directory · errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/108/t with non-directory <base>/108/s) <base>/108/t
+same    cp · no filter · file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/109/t with non-directory <base>/109/s) <base>/109/t
+same    cp · no filter · file onto a directory · force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/110/t with non-directory <base>/110/s) <base>/110/t
+same    cp · no filter · file onto a directory · recursive+force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/111/t with non-directory <base>/111/s) <base>/111/t
+same    cp · no filter · directory onto a link to a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/112/t with directory <base>/112/s) <base>/112/t
+same    cp · no filter · directory onto a link to a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/113/t with directory <base>/113/s) <base>/113/t
+same    cp · no filter · directory onto a link to a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/114/t with directory <base>/114/s) <base>/114/t
+same    cp · no filter · directory onto a link to a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/115/t with directory <base>/115/s) <base>/115/t
+same    cp · no filter · directory onto a link to a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/116/t with directory <base>/116/s) <base>/116/t
+same    cp · no filter · directory onto a link to a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/117/t with directory <base>/117/s) <base>/117/t
+same    cp · no filter · directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/118/t with directory <base>/118/s) <base>/118/t
+same    cp · no filter · directory onto a link to a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/119/t with directory <base>/119/s) <base>/119/t
+DIFFERS cp · no filter · nested: directory onto a file · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/120/s is a directory (not copied)) <base>/120/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/120/s'
+same    cp · no filter · nested: directory onto a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/121/t/sub with directory <base>/121/s/sub) <base>/121/t/sub
+DIFFERS cp · no filter · nested: directory onto a file · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/122/s is a directory (not copied)) <base>/122/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/122/s'
+same    cp · no filter · nested: directory onto a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/123/t/sub with directory <base>/123/s/sub) <base>/123/t/sub
+DIFFERS cp · no filter · nested: directory onto a file · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/124/s is a directory (not copied)) <base>/124/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/124/s'
+DIFFERS cp · no filter · nested: directory onto a file · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/125/t already exists) <base>/125/t
+  isolate: ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/125/t/sub with directory <base>/125/s/sub) <base>/125/t/sub
+DIFFERS cp · no filter · nested: directory onto a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/126/s is a directory (not copied)) <base>/126/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/126/s'
+same    cp · no filter · nested: directory onto a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/127/t/sub with directory <base>/127/s/sub) <base>/127/t/sub
+DIFFERS cp · no filter · nested: file onto a directory · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/128/s is a directory (not copied)) <base>/128/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/128/s'
+same    cp · no filter · nested: file onto a directory · recursive
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/129/t/sub with non-directory <base>/129/s/sub) <base>/129/t/sub
+DIFFERS cp · no filter · nested: file onto a directory · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/130/s is a directory (not copied)) <base>/130/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/130/s'
+same    cp · no filter · nested: file onto a directory · recursive+force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/131/t/sub with non-directory <base>/131/s/sub) <base>/131/t/sub
+DIFFERS cp · no filter · nested: file onto a directory · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/132/s is a directory (not copied)) <base>/132/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/132/s'
+DIFFERS cp · no filter · nested: file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/133/t already exists) <base>/133/t
+  isolate: ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/133/t/sub with non-directory <base>/133/s/sub) <base>/133/t/sub
+DIFFERS cp · no filter · nested: file onto a directory · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/134/s is a directory (not copied)) <base>/134/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/134/s'
+same    cp · no filter · nested: file onto a directory · recursive+force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/135/t/sub with non-directory <base>/135/s/sub) <base>/135/t/sub
+DIFFERS cp · no filter · nested: directory onto a link to a file · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/136/s is a directory (not copied)) <base>/136/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/136/s'
+same    cp · no filter · nested: directory onto a link to a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/137/t/sub with directory <base>/137/s/sub) <base>/137/t/sub
+DIFFERS cp · no filter · nested: directory onto a link to a file · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/138/s is a directory (not copied)) <base>/138/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/138/s'
+same    cp · no filter · nested: directory onto a link to a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/139/t/sub with directory <base>/139/s/sub) <base>/139/t/sub
+DIFFERS cp · no filter · nested: directory onto a link to a file · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/140/s is a directory (not copied)) <base>/140/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/140/s'
+DIFFERS cp · no filter · nested: directory onto a link to a file · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/141/t already exists) <base>/141/t
+  isolate: ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/141/t/sub with directory <base>/141/s/sub) <base>/141/t/sub
+DIFFERS cp · no filter · nested: directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/142/s is a directory (not copied)) <base>/142/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/142/s'
+same    cp · no filter · nested: directory onto a link to a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/143/t/sub with directory <base>/143/s/sub) <base>/143/t/sub
+same    cp · filter · directory onto a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/144/t with directory <base>/144/s) <base>/144/t
+same    cp · filter · directory onto a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/145/t with directory <base>/145/s) <base>/145/t
+same    cp · filter · directory onto a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/146/t with directory <base>/146/s) <base>/146/t
+same    cp · filter · directory onto a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/147/t with directory <base>/147/s) <base>/147/t
+same    cp · filter · directory onto a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/148/t with directory <base>/148/s) <base>/148/t
+same    cp · filter · directory onto a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/149/t with directory <base>/149/s) <base>/149/t
+same    cp · filter · directory onto a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/150/t with directory <base>/150/s) <base>/150/t
+same    cp · filter · directory onto a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/151/t with directory <base>/151/s) <base>/151/t
+same    cp · filter · file onto a directory · none
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/152/t with non-directory <base>/152/s) <base>/152/t
+same    cp · filter · file onto a directory · recursive
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/153/t with non-directory <base>/153/s) <base>/153/t
+same    cp · filter · file onto a directory · force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/154/t with non-directory <base>/154/s) <base>/154/t
+same    cp · filter · file onto a directory · recursive+force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/155/t with non-directory <base>/155/s) <base>/155/t
+same    cp · filter · file onto a directory · errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/156/t with non-directory <base>/156/s) <base>/156/t
+same    cp · filter · file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/157/t with non-directory <base>/157/s) <base>/157/t
+same    cp · filter · file onto a directory · force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/158/t with non-directory <base>/158/s) <base>/158/t
+same    cp · filter · file onto a directory · recursive+force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/159/t with non-directory <base>/159/s) <base>/159/t
+same    cp · filter · directory onto a link to a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/160/t with directory <base>/160/s) <base>/160/t
+same    cp · filter · directory onto a link to a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/161/t with directory <base>/161/s) <base>/161/t
+same    cp · filter · directory onto a link to a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/162/t with directory <base>/162/s) <base>/162/t
+same    cp · filter · directory onto a link to a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/163/t with directory <base>/163/s) <base>/163/t
+same    cp · filter · directory onto a link to a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/164/t with directory <base>/164/s) <base>/164/t
+same    cp · filter · directory onto a link to a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/165/t with directory <base>/165/s) <base>/165/t
+same    cp · filter · directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/166/t with directory <base>/166/s) <base>/166/t
+same    cp · filter · directory onto a link to a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/167/t with directory <base>/167/s) <base>/167/t
+DIFFERS cp · filter · nested: directory onto a file · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/168/s is a directory (not copied)) <base>/168/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/168/s'
+same    cp · filter · nested: directory onto a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/169/t/sub with directory <base>/169/s/sub) <base>/169/t/sub
+DIFFERS cp · filter · nested: directory onto a file · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/170/s is a directory (not copied)) <base>/170/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/170/s'
+same    cp · filter · nested: directory onto a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/171/t/sub with directory <base>/171/s/sub) <base>/171/t/sub
+DIFFERS cp · filter · nested: directory onto a file · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/172/s is a directory (not copied)) <base>/172/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/172/s'
+DIFFERS cp · filter · nested: directory onto a file · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/173/t already exists) <base>/173/t
+  isolate: ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/173/t/sub with directory <base>/173/s/sub) <base>/173/t/sub
+DIFFERS cp · filter · nested: directory onto a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/174/s is a directory (not copied)) <base>/174/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/174/s'
+same    cp · filter · nested: directory onto a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/175/t/sub with directory <base>/175/s/sub) <base>/175/t/sub
+DIFFERS cp · filter · nested: file onto a directory · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/176/s is a directory (not copied)) <base>/176/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/176/s'
+same    cp · filter · nested: file onto a directory · recursive
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/177/t/sub with non-directory <base>/177/s/sub) <base>/177/t/sub
+DIFFERS cp · filter · nested: file onto a directory · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/178/s is a directory (not copied)) <base>/178/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/178/s'
+same    cp · filter · nested: file onto a directory · recursive+force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/179/t/sub with non-directory <base>/179/s/sub) <base>/179/t/sub
+DIFFERS cp · filter · nested: file onto a directory · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/180/s is a directory (not copied)) <base>/180/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/180/s'
+DIFFERS cp · filter · nested: file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/181/t already exists) <base>/181/t
+  isolate: ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/181/t/sub with non-directory <base>/181/s/sub) <base>/181/t/sub
+DIFFERS cp · filter · nested: file onto a directory · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/182/s is a directory (not copied)) <base>/182/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/182/s'
+same    cp · filter · nested: file onto a directory · recursive+force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/183/t/sub with non-directory <base>/183/s/sub) <base>/183/t/sub
+DIFFERS cp · filter · nested: directory onto a link to a file · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/184/s is a directory (not copied)) <base>/184/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/184/s'
+same    cp · filter · nested: directory onto a link to a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/185/t/sub with directory <base>/185/s/sub) <base>/185/t/sub
+DIFFERS cp · filter · nested: directory onto a link to a file · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/186/s is a directory (not copied)) <base>/186/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/186/s'
+same    cp · filter · nested: directory onto a link to a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/187/t/sub with directory <base>/187/s/sub) <base>/187/t/sub
+DIFFERS cp · filter · nested: directory onto a link to a file · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/188/s is a directory (not copied)) <base>/188/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/188/s'
+DIFFERS cp · filter · nested: directory onto a link to a file · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/189/t already exists) <base>/189/t
+  isolate: ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/189/t/sub with directory <base>/189/s/sub) <base>/189/t/sub
+DIFFERS cp · filter · nested: directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/190/s is a directory (not copied)) <base>/190/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/190/s'
+same    cp · filter · nested: directory onto a link to a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/191/t/sub with directory <base>/191/s/sub) <base>/191/t/sub
+same    promises.cp · no filter · directory onto a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/192/t with directory <base>/192/s) <base>/192/t
+same    promises.cp · no filter · directory onto a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/193/t with directory <base>/193/s) <base>/193/t
+same    promises.cp · no filter · directory onto a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/194/t with directory <base>/194/s) <base>/194/t
+same    promises.cp · no filter · directory onto a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/195/t with directory <base>/195/s) <base>/195/t
+same    promises.cp · no filter · directory onto a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/196/t with directory <base>/196/s) <base>/196/t
+same    promises.cp · no filter · directory onto a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/197/t with directory <base>/197/s) <base>/197/t
+same    promises.cp · no filter · directory onto a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/198/t with directory <base>/198/s) <base>/198/t
+same    promises.cp · no filter · directory onto a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/199/t with directory <base>/199/s) <base>/199/t
+same    promises.cp · no filter · file onto a directory · none
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/200/t with non-directory <base>/200/s) <base>/200/t
+same    promises.cp · no filter · file onto a directory · recursive
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/201/t with non-directory <base>/201/s) <base>/201/t
+same    promises.cp · no filter · file onto a directory · force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/202/t with non-directory <base>/202/s) <base>/202/t
+same    promises.cp · no filter · file onto a directory · recursive+force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/203/t with non-directory <base>/203/s) <base>/203/t
+same    promises.cp · no filter · file onto a directory · errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/204/t with non-directory <base>/204/s) <base>/204/t
+same    promises.cp · no filter · file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/205/t with non-directory <base>/205/s) <base>/205/t
+same    promises.cp · no filter · file onto a directory · force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/206/t with non-directory <base>/206/s) <base>/206/t
+same    promises.cp · no filter · file onto a directory · recursive+force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/207/t with non-directory <base>/207/s) <base>/207/t
+same    promises.cp · no filter · directory onto a link to a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/208/t with directory <base>/208/s) <base>/208/t
+same    promises.cp · no filter · directory onto a link to a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/209/t with directory <base>/209/s) <base>/209/t
+same    promises.cp · no filter · directory onto a link to a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/210/t with directory <base>/210/s) <base>/210/t
+same    promises.cp · no filter · directory onto a link to a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/211/t with directory <base>/211/s) <base>/211/t
+same    promises.cp · no filter · directory onto a link to a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/212/t with directory <base>/212/s) <base>/212/t
+same    promises.cp · no filter · directory onto a link to a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/213/t with directory <base>/213/s) <base>/213/t
+same    promises.cp · no filter · directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/214/t with directory <base>/214/s) <base>/214/t
+same    promises.cp · no filter · directory onto a link to a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/215/t with directory <base>/215/s) <base>/215/t
+DIFFERS promises.cp · no filter · nested: directory onto a file · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/216/s is a directory (not copied)) <base>/216/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/216/s'
+same    promises.cp · no filter · nested: directory onto a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/217/t/sub with directory <base>/217/s/sub) <base>/217/t/sub
+DIFFERS promises.cp · no filter · nested: directory onto a file · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/218/s is a directory (not copied)) <base>/218/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/218/s'
+same    promises.cp · no filter · nested: directory onto a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/219/t/sub with directory <base>/219/s/sub) <base>/219/t/sub
+DIFFERS promises.cp · no filter · nested: directory onto a file · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/220/s is a directory (not copied)) <base>/220/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/220/s'
+DIFFERS promises.cp · no filter · nested: directory onto a file · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/221/t already exists) <base>/221/t
+  isolate: ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/221/t/sub with directory <base>/221/s/sub) <base>/221/t/sub
+DIFFERS promises.cp · no filter · nested: directory onto a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/222/s is a directory (not copied)) <base>/222/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/222/s'
+same    promises.cp · no filter · nested: directory onto a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/223/t/sub with directory <base>/223/s/sub) <base>/223/t/sub
+DIFFERS promises.cp · no filter · nested: file onto a directory · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/224/s is a directory (not copied)) <base>/224/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/224/s'
+same    promises.cp · no filter · nested: file onto a directory · recursive
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/225/t/sub with non-directory <base>/225/s/sub) <base>/225/t/sub
+DIFFERS promises.cp · no filter · nested: file onto a directory · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/226/s is a directory (not copied)) <base>/226/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/226/s'
+same    promises.cp · no filter · nested: file onto a directory · recursive+force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/227/t/sub with non-directory <base>/227/s/sub) <base>/227/t/sub
+DIFFERS promises.cp · no filter · nested: file onto a directory · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/228/s is a directory (not copied)) <base>/228/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/228/s'
+DIFFERS promises.cp · no filter · nested: file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/229/t already exists) <base>/229/t
+  isolate: ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/229/t/sub with non-directory <base>/229/s/sub) <base>/229/t/sub
+DIFFERS promises.cp · no filter · nested: file onto a directory · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/230/s is a directory (not copied)) <base>/230/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/230/s'
+same    promises.cp · no filter · nested: file onto a directory · recursive+force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/231/t/sub with non-directory <base>/231/s/sub) <base>/231/t/sub
+DIFFERS promises.cp · no filter · nested: directory onto a link to a file · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/232/s is a directory (not copied)) <base>/232/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/232/s'
+same    promises.cp · no filter · nested: directory onto a link to a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/233/t/sub with directory <base>/233/s/sub) <base>/233/t/sub
+DIFFERS promises.cp · no filter · nested: directory onto a link to a file · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/234/s is a directory (not copied)) <base>/234/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/234/s'
+same    promises.cp · no filter · nested: directory onto a link to a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/235/t/sub with directory <base>/235/s/sub) <base>/235/t/sub
+DIFFERS promises.cp · no filter · nested: directory onto a link to a file · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/236/s is a directory (not copied)) <base>/236/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/236/s'
+DIFFERS promises.cp · no filter · nested: directory onto a link to a file · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/237/t already exists) <base>/237/t
+  isolate: ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/237/t/sub with directory <base>/237/s/sub) <base>/237/t/sub
+DIFFERS promises.cp · no filter · nested: directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/238/s is a directory (not copied)) <base>/238/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/238/s'
+same    promises.cp · no filter · nested: directory onto a link to a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/239/t/sub with directory <base>/239/s/sub) <base>/239/t/sub
+same    promises.cp · filter · directory onto a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/240/t with directory <base>/240/s) <base>/240/t
+same    promises.cp · filter · directory onto a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/241/t with directory <base>/241/s) <base>/241/t
+same    promises.cp · filter · directory onto a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/242/t with directory <base>/242/s) <base>/242/t
+same    promises.cp · filter · directory onto a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/243/t with directory <base>/243/s) <base>/243/t
+same    promises.cp · filter · directory onto a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/244/t with directory <base>/244/s) <base>/244/t
+same    promises.cp · filter · directory onto a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/245/t with directory <base>/245/s) <base>/245/t
+same    promises.cp · filter · directory onto a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/246/t with directory <base>/246/s) <base>/246/t
+same    promises.cp · filter · directory onto a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/247/t with directory <base>/247/s) <base>/247/t
+same    promises.cp · filter · file onto a directory · none
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/248/t with non-directory <base>/248/s) <base>/248/t
+same    promises.cp · filter · file onto a directory · recursive
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/249/t with non-directory <base>/249/s) <base>/249/t
+same    promises.cp · filter · file onto a directory · force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/250/t with non-directory <base>/250/s) <base>/250/t
+same    promises.cp · filter · file onto a directory · recursive+force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/251/t with non-directory <base>/251/s) <base>/251/t
+same    promises.cp · filter · file onto a directory · errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/252/t with non-directory <base>/252/s) <base>/252/t
+same    promises.cp · filter · file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/253/t with non-directory <base>/253/s) <base>/253/t
+same    promises.cp · filter · file onto a directory · force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/254/t with non-directory <base>/254/s) <base>/254/t
+same    promises.cp · filter · file onto a directory · recursive+force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/255/t with non-directory <base>/255/s) <base>/255/t
+same    promises.cp · filter · directory onto a link to a file · none
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/256/t with directory <base>/256/s) <base>/256/t
+same    promises.cp · filter · directory onto a link to a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/257/t with directory <base>/257/s) <base>/257/t
+same    promises.cp · filter · directory onto a link to a file · force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/258/t with directory <base>/258/s) <base>/258/t
+same    promises.cp · filter · directory onto a link to a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/259/t with directory <base>/259/s) <base>/259/t
+same    promises.cp · filter · directory onto a link to a file · errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/260/t with directory <base>/260/s) <base>/260/t
+same    promises.cp · filter · directory onto a link to a file · recursive+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/261/t with directory <base>/261/s) <base>/261/t
+same    promises.cp · filter · directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/262/t with directory <base>/262/s) <base>/262/t
+same    promises.cp · filter · directory onto a link to a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/263/t with directory <base>/263/s) <base>/263/t
+DIFFERS promises.cp · filter · nested: directory onto a file · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/264/s is a directory (not copied)) <base>/264/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/264/s'
+same    promises.cp · filter · nested: directory onto a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/265/t/sub with directory <base>/265/s/sub) <base>/265/t/sub
+DIFFERS promises.cp · filter · nested: directory onto a file · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/266/s is a directory (not copied)) <base>/266/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/266/s'
+same    promises.cp · filter · nested: directory onto a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/267/t/sub with directory <base>/267/s/sub) <base>/267/t/sub
+DIFFERS promises.cp · filter · nested: directory onto a file · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/268/s is a directory (not copied)) <base>/268/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/268/s'
+DIFFERS promises.cp · filter · nested: directory onto a file · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/269/t already exists) <base>/269/t
+  isolate: ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/269/t/sub with directory <base>/269/s/sub) <base>/269/t/sub
+DIFFERS promises.cp · filter · nested: directory onto a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/270/s is a directory (not copied)) <base>/270/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/270/s'
+same    promises.cp · filter · nested: directory onto a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/271/t/sub with directory <base>/271/s/sub) <base>/271/t/sub
+DIFFERS promises.cp · filter · nested: file onto a directory · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/272/s is a directory (not copied)) <base>/272/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/272/s'
+same    promises.cp · filter · nested: file onto a directory · recursive
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/273/t/sub with non-directory <base>/273/s/sub) <base>/273/t/sub
+DIFFERS promises.cp · filter · nested: file onto a directory · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/274/s is a directory (not copied)) <base>/274/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/274/s'
+same    promises.cp · filter · nested: file onto a directory · recursive+force
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/275/t/sub with non-directory <base>/275/s/sub) <base>/275/t/sub
+DIFFERS promises.cp · filter · nested: file onto a directory · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/276/s is a directory (not copied)) <base>/276/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/276/s'
+DIFFERS promises.cp · filter · nested: file onto a directory · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/277/t already exists) <base>/277/t
+  isolate: ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/277/t/sub with non-directory <base>/277/s/sub) <base>/277/t/sub
+DIFFERS promises.cp · filter · nested: file onto a directory · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/278/s is a directory (not copied)) <base>/278/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/278/s'
+same    promises.cp · filter · nested: file onto a directory · recursive+force+errorOnExist
+  node:    ERR_FS_CP_NON_DIR_TO_DIR: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory <base>/279/t/sub with non-directory <base>/279/s/sub) <base>/279/t/sub
+DIFFERS promises.cp · filter · nested: directory onto a link to a file · none
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/280/s is a directory (not copied)) <base>/280/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/280/s'
+same    promises.cp · filter · nested: directory onto a link to a file · recursive
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/281/t/sub with directory <base>/281/s/sub) <base>/281/t/sub
+DIFFERS promises.cp · filter · nested: directory onto a link to a file · force
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/282/s is a directory (not copied)) <base>/282/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/282/s'
+same    promises.cp · filter · nested: directory onto a link to a file · recursive+force
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/283/t/sub with directory <base>/283/s/sub) <base>/283/t/sub
+DIFFERS promises.cp · filter · nested: directory onto a link to a file · errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/284/s is a directory (not copied)) <base>/284/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/284/s'
+DIFFERS promises.cp · filter · nested: directory onto a link to a file · recursive+errorOnExist
+  node:    ERR_FS_CP_EEXIST: Target already exists: cp returned EEXIST (<base>/285/t already exists) <base>/285/t
+  isolate: ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/285/t/sub with directory <base>/285/s/sub) <base>/285/t/sub
+DIFFERS promises.cp · filter · nested: directory onto a link to a file · force+errorOnExist
+  node:    ERR_FS_EISDIR: Path is a directory: cp returned EISDIR (<base>/286/s is a directory (not copied)) <base>/286/s
+  isolate: EISDIR: EISDIR: illegal operation on a directory, cp '<base>/286/s'
+same    promises.cp · filter · nested: directory onto a link to a file · recursive+force+errorOnExist
+  node:    ERR_FS_CP_DIR_TO_NON_DIR: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory <base>/287/t/sub with directory <base>/287/s/sub) <base>/287/t/sub
+
+82 of 288 cells differ (at the top 0 of 144); by way · filter · shape · recursive, the codes, the option sets:
+  cpSync · no filter · nested: directory onto a file · recursive: Node ended, isolate EEXIST (recursive, recursive+force, recursive+errorOnExist, recursive+force+errorOnExist)
+  cpSync · no filter · nested: file onto a directory · recursive: Node EINVAL, isolate ok (recursive)
+  cpSync · no filter · nested: file onto a directory · recursive: Node EINVAL, isolate EISDIR (recursive+force, recursive+force+errorOnExist)
+  cpSync · no filter · nested: file onto a directory · recursive: Node EINVAL, isolate ERR_FS_CP_EEXIST (recursive+errorOnExist)
+  cpSync · no filter · nested: directory onto a link to a file · recursive: Node ended, isolate EEXIST (recursive, recursive+force, recursive+errorOnExist, recursive+force+errorOnExist)
+  cpSync · filter · nested: directory onto a file · recursive: Node ENOTDIR, isolate EEXIST (recursive, recursive+force, recursive+errorOnExist, recursive+force+errorOnExist)
+  cpSync · filter · nested: file onto a directory · recursive: Node ok, isolate EISDIR (recursive+force, recursive+force+errorOnExist)
+  cpSync · filter · nested: directory onto a link to a file · recursive: Node ENOTDIR, isolate EEXIST (recursive, recursive+force, recursive+errorOnExist, recursive+force+errorOnExist)
+  cp · no filter · nested: directory onto a file · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  cp · no filter · nested: directory onto a file · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_DIR_TO_NON_DIR (recursive+errorOnExist)
+  cp · no filter · nested: file onto a directory · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  cp · no filter · nested: file onto a directory · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_NON_DIR_TO_DIR (recursive+errorOnExist)
+  cp · no filter · nested: directory onto a link to a file · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  cp · no filter · nested: directory onto a link to a file · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_DIR_TO_NON_DIR (recursive+errorOnExist)
+  cp · filter · nested: directory onto a file · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  cp · filter · nested: directory onto a file · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_DIR_TO_NON_DIR (recursive+errorOnExist)
+  cp · filter · nested: file onto a directory · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  cp · filter · nested: file onto a directory · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_NON_DIR_TO_DIR (recursive+errorOnExist)
+  cp · filter · nested: directory onto a link to a file · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  cp · filter · nested: directory onto a link to a file · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_DIR_TO_NON_DIR (recursive+errorOnExist)
+  promises.cp · no filter · nested: directory onto a file · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  promises.cp · no filter · nested: directory onto a file · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_DIR_TO_NON_DIR (recursive+errorOnExist)
+  promises.cp · no filter · nested: file onto a directory · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  promises.cp · no filter · nested: file onto a directory · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_NON_DIR_TO_DIR (recursive+errorOnExist)
+  promises.cp · no filter · nested: directory onto a link to a file · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  promises.cp · no filter · nested: directory onto a link to a file · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_DIR_TO_NON_DIR (recursive+errorOnExist)
+  promises.cp · filter · nested: directory onto a file · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  promises.cp · filter · nested: directory onto a file · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_DIR_TO_NON_DIR (recursive+errorOnExist)
+  promises.cp · filter · nested: file onto a directory · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  promises.cp · filter · nested: file onto a directory · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_NON_DIR_TO_DIR (recursive+errorOnExist)
+  promises.cp · filter · nested: directory onto a link to a file · not recursive: Node ERR_FS_EISDIR, isolate EISDIR (none, force, errorOnExist, force+errorOnExist)
+  promises.cp · filter · nested: directory onto a link to a file · recursive: Node ERR_FS_CP_EEXIST, isolate ERR_FS_CP_DIR_TO_NON_DIR (recursive+errorOnExist)
