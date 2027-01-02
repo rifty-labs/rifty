@@ -36,7 +36,7 @@ What the guard intercepts and whether a browser row compares it with Node today:
 | removal inside a contents scope (`git rm`), page HostCommit removal | at | EPERM | none |
 | `copyFile` to | at | EPERM | none |
 | `copyFile` from, `fs.cp*` / `cp -r` of `node_modules` elsewhere | from | passes (ADR-0261 correction 2027-01-01) | `workbench-copy-node-modules.spec.ts` |
-| `fs.cp*` / `cp -r` to any place named `node_modules` (not a link), a project's copy too | over | the record left out, all else copied (ADR-0261 correction 2027-01-02) | same spec, `{workbench-,}project-copy.spec.ts`, declared |
+| `fs.cp*` / `cp -r` to any place named `node_modules`, a project's copy too | over | the record left out, all else copied (`cp -r X/. T`, T a link of that name to a directory of another name, copies it too; ADR-0261 correction 2027-01-02); onto an installed `node_modules` COI may drop the record there (`backlog/npm-client/install-record-visible-in-node-modules`) | same spec, `{workbench-,}project-copy.spec.ts`, declared |
 | owner `cpSync` of a tree (`copyPlan`) | from | record skipped; no production caller copies a tree by it (Save and project copies: `copyManagedTree`, the claim by its capability) | none |
 | `rename` from, to | at | EPERM | none |
 | `rename` of a tree holding a record away | over | passes, revokes | none |

@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: "A program that moves the entries of `node_modules` gets them all, as over npm's tree"
 created: 2026-12-24
-why: rifty keeps its install record in `node_modules/.rifty-install-stamp.json`; a program sees it, and gets EPERM when it renames it or copies anything onto its place
+why: rifty keeps its install record in `node_modules/.rifty-install-stamp.json`; a program sees it, and gets EPERM when it renames it or copies a file onto its place
 user_story: As a developer whose install moves every entry of a `node_modules` it made (`napi-postinstall`), I want them all moved as on Node, but today the record stays behind with EPERM and the tool prints "Failed to move"
 sources:
   - docs/adr/distribution/0650-rifty-npm-first-the-original-npm-answers-the-rest.md
@@ -34,7 +34,8 @@ Left:
 - rename *from* it → EPERM (transfer, ADR-0261), so moving every entry leaves it behind. Copy from it is
   done (ADR-0261 corrections 2027-01-01, 2027-01-02): a copy of `node_modules` or of a whole project, to any
   place, holds every entry; where the record's copy would land at a record's place (a place named
-  `node_modules`, not a link; a project copied anywhere) it is left out, all else copied (`fs.cp*` ok, `cp -r` exit 0).
+  `node_modules`, a project copied anywhere) it is left out, all else copied (`fs.cp*` ok, `cp -r` exit 0;
+  `cp -r X/. T`, T a link of that name to a directory of another name, copies it too).
   Left of it, the first three printed by `tests/{browser-unit,no-coi}/*project-copy.spec.ts` (124 cells against
   Node 24.16.0 and GNU coreutils 9.4, numbers in its first line; the forge probe beside them):
   - the copy lacks the record its source lists (`ls -a`);
