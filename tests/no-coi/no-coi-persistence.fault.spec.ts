@@ -343,6 +343,8 @@ for (const [name, end] of [
 process.on('exit', (c) => log('exit ' + c));
 fs.writeFileSync('other', 'x');
 setTimeout(() => {
+  let save = 'kept'; try { fs.fsyncSync(fs.openSync('other', 'r+')); } catch (e) { save = e.code; }
+  fs.writeFileSync('save', save);
   const fd = fs.openSync('f', 'w'); fs.writeSync(fd, 'x');
   const cb = (e) => { const i = ++n; log('cb ' + (e ? e.code : null)); if (i === 1) ${end};
     fs.writeFileSync('marker' + i, 'late'); };
@@ -380,16 +382,17 @@ setTimeout(() => {
           `);
           if (!injected.ok) throw Error('fault setup failed');
           const done = await sandbox.project({ root: '/late' }).run('node main.js').completion;
-          let witness = 'absent';
-          try {
-            witness = new TextDecoder().decode(await sandbox.fs.readFile('/late/marker2'));
-          } catch {}
-          return { stdout: `${done.stdout}witness=${witness}\n`, exitCode: done.exitCode };
+          const read = async (name: string) =>
+            new TextDecoder().decode(await sandbox.fs.readFile(`/late/${name}`));
+          const witness = await read('marker2').catch(() => 'absent');
+          // The path under test: the save was refused before the program asked.
+          const save = await read('save');
+          return { save, stdout: `${done.stdout}witness=${witness}\n`, exitCode: done.exitCode };
         } finally {
           sandbox.dispose();
         }
       },
       { root, nativeReplicaProbeSource, source: program.files['main.js'] },
     );
-    expect(result).toEqual({ stdout: oracle.stdout, exitCode: oracle.exitCode });
+    expect(result).toEqual({ save: 'EIO', stdout: oracle.stdout, exitCode: oracle.exitCode });
   });
