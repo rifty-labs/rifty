@@ -555,4 +555,36 @@ describe('event-driven drain fault tests in real isolates', () => {
       }
     }
   }, 40_000);
+
+  it('FinalizationRegistry callback unhandled rejection wakes a parked isolate before a long timer (Node parity)', async () => {
+    const code = `
+      let fired = false;
+      const reg = new FinalizationRegistry(() => {
+        if (fired) return;
+        fired = true;
+        console.log('fin');
+        globalThis.r = Promise.reject(new Error('fin-rej'));
+      });
+      function register() {
+        for (let i = 0; i < 16; i++) reg.register(new Uint8Array(1024 * 1024), i);
+      }
+      register();
+      setTimeout(() => console.log('KEEP'), 1500);
+      setTimeout(() => {
+        for (let i = 0; i < 256; i++) {
+          const a = new Uint8Array(1024 * 1024);
+          a[0] = i;
+        }
+      }, 5);
+    `;
+    const [oracle, actual] = await Promise.all([
+      nodeEval(code),
+      runCode(code, { memoryLimitMb: 128 }),
+    ]);
+    expect(oracle.code).toBe(1);
+    expect(oracle.stdout).toBe('fin\n');
+    expect(actual.exitCode).toBe(1);
+    expect(actual.stdout).toBe('fin\n');
+    expect(actual.stderr).toContain('fin-rej');
+  }, 20_000);
 });

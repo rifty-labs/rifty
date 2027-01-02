@@ -152,16 +152,12 @@ function wakeDrainsPlatform(state: DrainWakeState): void {
   reflectApplyPrimordial(setForEachPrimordial, state.drains, [callWakePlatform]);
 }
 
-export function hasPlatformTasks(state: DrainWakeState): boolean {
+function hasPlatformTasks(state: DrainWakeState): boolean {
   return (state.platformWaits ?? 0) > 0 || (state.platformFast ?? 0) > 0;
 }
 
 /** Track a pending V8 platform task (Atomics.waitAsync / async Wasm) so parked isolates wake to drain it. */
-export function trackPlatformTaskIn(
-  state: DrainWakeState,
-  fast: boolean,
-  enqueueMicrotask: (cb: () => void) => void,
-): () => void {
+export function trackPlatformTaskIn(state: DrainWakeState, fast: boolean): () => void {
   if (fast) state.platformFast = (state.platformFast ?? 0) + 1;
   else state.platformWaits = (state.platformWaits ?? 0) + 1;
   wakeDrainsPlatform(state);
@@ -176,7 +172,9 @@ export function trackPlatformTaskIn(
       const n = (state.platformWaits ?? 0) - 1;
       state.platformWaits = n > 0 ? n : 0;
     }
-    scheduleWakeCheck(state, enqueueMicrotask);
+    // Always schedule one host drain tick when a platform task settles so isolated-vm's
+    // TaskEpilogue flushes any unhandled rejection it left even while another ref holds the loop.
+    wakeDrainsImmediate(state);
   };
 }
 
@@ -200,7 +198,6 @@ export interface DrainController {
   readonly wake: () => void;
   readonly scheduleTick: () => void;
   readonly park: (capRemainingMs?: number) => void;
-  readonly settlePump: (capRemainingMs?: number) => void;
   readonly cleanup: () => void;
 }
 
@@ -340,29 +337,6 @@ export function createDrainController(
         return;
       }
       commitPark(capRemainingMs);
-    },
-    settlePump(capRemainingMs?: number): void {
-      if (!active || armedKind === 'tick') return;
-      pumpDelay = WAIT_PUMP_MIN_MS;
-      if (pumpCommitQueued) {
-        pendingCapMs = capRemainingMs;
-        return;
-      }
-      if (!hasPlatformTasks(state)) {
-        if (armedKind === 'pump') {
-          clearTimer();
-          if (capRemainingMs !== undefined) armDelayed('cap', capRemainingMs);
-        }
-        return;
-      }
-      if (armedKind === 'pump' && armedDelay > WAIT_PUMP_MIN_MS) {
-        if (capRemainingMs !== undefined && capRemainingMs < WAIT_PUMP_MIN_MS) {
-          armDelayed('cap', capRemainingMs);
-        } else {
-          pumpDelay = WAIT_PUMP_MIN_MS * 2;
-          armDelayed('pump', WAIT_PUMP_MIN_MS);
-        }
-      }
     },
     cleanup(): void {
       active = false;

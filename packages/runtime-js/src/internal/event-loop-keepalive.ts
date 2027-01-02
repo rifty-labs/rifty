@@ -181,7 +181,10 @@ export function unref(kind?: string): void {
 
 /** Track a pending V8 platform task (async Wasm / `Atomics.waitAsync`) so parked drains wake it. */
 export const trackPlatformTask = (fast = false): (() => void) =>
-  trackPlatformTaskIn(keepaliveState(), fast, enqueueMicrotask);
+  trackPlatformTaskIn(keepaliveState(), fast);
+
+/** Wake any parked drain for one host turn (e.g. after a `FinalizationRegistry` callback). */
+export const wakeDrain = (): void => wakeDrainsImmediate(keepaliveState());
 
 /** Active handles by kind. */
 export const loopHolds = (): Readonly<Record<string, number>> => keepaliveState().holds;
@@ -543,9 +546,8 @@ function awaitDrainCore(opts: DrainOptions, onEntry?: (cb: () => void) => void):
             (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease)
           ) {
             ctrl.wake();
-          } else {
-            if (isHeld) beforeExitDue = true;
-            ctrl.settlePump(finiteCap && !entryPending?.() ? capMs - (now() - start) : undefined);
+          } else if (isHeld) {
+            beforeExitDue = true;
           }
         } catch {
           ctrl.wake();

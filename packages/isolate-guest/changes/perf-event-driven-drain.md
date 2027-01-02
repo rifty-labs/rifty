@@ -1,2 +1,2 @@
-- Guest `Atomics.waitAsync` and async `WebAssembly` holds opt into `trackPlatformTask` so an event-driven parked isolate wakes promptly on V8 platform tasks without spinning a 1 ms polling loop when idle.
+- Guest `Atomics.waitAsync` and async `WebAssembly` holds opt into `trackPlatformTask` (and `FinalizationRegistry` callbacks call `wakeDrain`) so an event-driven parked isolate wakes promptly on V8 platform tasks and flushes unhandled rejections without spinning a 1 ms polling loop when idle.
 - Eliminates the ~1,000 Hz `bridge.timerStart(id, 1, false)` polling loop while waiting on timers, `crypto.subtle`, host calls, or `runFile`, keeping timers-phase drain confirmation ticks for unhandled-rejection and self-signal parity.

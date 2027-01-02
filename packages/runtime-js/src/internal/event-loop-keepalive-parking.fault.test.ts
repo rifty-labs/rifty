@@ -98,21 +98,11 @@ describe('event-driven DrainController parking and adaptive platform-task pump',
       () => {
         ctrl.park();
       },
-      () => {
-        ctrl.settlePump();
-      },
+      () => {},
     );
 
-    const microtasks: Array<() => void> = [];
-    const enqueue = (cb: () => void): void => {
-      microtasks.push(cb);
-    };
-    const flushMicrotasks = (): void => {
-      while (microtasks.length > 0) microtasks.shift()!();
-    };
-
     // Atomics.waitAsync (fast = false): 1 → 2 → 4 → 8 → 16 → 16ms
-    const doneWait = trackPlatformTaskIn(state, false, enqueue);
+    const doneWait = trackPlatformTaskIn(state, false);
     expect(delays).toEqual([1]);
     for (let i = 0; i < 5; i++) {
       const t = latest();
@@ -121,23 +111,34 @@ describe('event-driven DrainController parking and adaptive platform-task pump',
     }
     expect(delays).toEqual([1, 2, 4, 8, 16, 16]);
 
-    // Settling the wait cancels the active pump timer and leaves zero timers armed.
+    // Settling the wait replaces the active pump timer with exactly one 0ms flush tick (so
+    // isolated-vm TaskEpilogue delivers any unhandled rejection the platform task created),
+    // and that tick then re-parks with zero armed timers.
+    const pumpBeforeSettle = latest();
     doneWait();
     doneWait(); // idempotent: never underflows
     expect(state.platformWaits).toBe(0);
-    flushMicrotasks();
-    expect(latest().cleared).toBe(true);
+    expect(pumpBeforeSettle.cleared).toBe(true);
+    expect(delays).toEqual([1, 2, 4, 8, 16, 16, 0]);
+    expect(ctrl.isScheduled()).toBe(true);
+    latest().cb();
+    expect(delays).toEqual([1, 2, 4, 8, 16, 16, 0]);
+    expect(ctrl.isScheduled()).toBe(false);
 
-    // Async WebAssembly (fast = true): 1 → 2 → 4 → 4ms
+    // Async WebAssembly (fast = true): 1 → 2 → 4 → 4ms, then one flush tick and park.
     delays.length = 0;
-    const doneFast = trackPlatformTaskIn(state, true, enqueue);
+    const doneFast = trackPlatformTaskIn(state, true);
     expect(delays).toEqual([1]);
     for (let i = 0; i < 3; i++) latest().cb();
     expect(delays).toEqual([1, 2, 4, 4]);
 
+    const fastPumpBeforeSettle = latest();
     doneFast();
-    flushMicrotasks();
-    expect(latest().cleared).toBe(true);
+    expect(fastPumpBeforeSettle.cleared).toBe(true);
+    expect(delays).toEqual([1, 2, 4, 4, 0]);
+    latest().cb();
+    expect(delays).toEqual([1, 2, 4, 4, 0]);
+    expect(ctrl.isScheduled()).toBe(false);
     ctrl.cleanup();
   });
 });
@@ -329,6 +330,14 @@ describe('event-loop keepalive parking fault tests', () => {
     expect(rejectedEarly).toBe(false);
     finishCapped();
     await expect(cappedDrain).rejects.toThrow(/keepalive drain cap \(1ms\)/);
+
+    // 4. Synchronous (already-resolved) entry starts the finite cap immediately and settles on unref.
+    resetKeepalive();
+    ref();
+    const syncDrain = drainProgramEntry(Promise.resolve(), { capMs: 60_000 });
+    await hostTurn();
+    unref();
+    await expect(syncDrain).resolves.toBeUndefined();
   });
 
   it('host-async hold() only tracks a V8 platform task when opted in (not for browser Blob/SubtleCrypto)', async () => {

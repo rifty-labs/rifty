@@ -8,6 +8,7 @@ import { primordials } from '@riftydev/io';
 import {
   isNodeProcessExiting,
   trackPlatformTask,
+  wakeDrain,
   wrapFunction,
   wrapMethod,
 } from '@riftydev/runtime-js/internal';
@@ -50,7 +51,15 @@ export function gatePlatformTasks(process: object): void {
       const cleanup = args.length > 0 ? (args[0] as (held: unknown) => void) : undefined;
       if (typeof cleanup !== 'function')
         return primordials.ReflectConstruct(target, args, newTarget);
-      const run = gated((held) => primordials.ReflectApply(cleanup, undefined, [held]));
+      const run = gated((held) => {
+        try {
+          return primordials.ReflectApply(cleanup, undefined, [held]);
+        } finally {
+          // Wake any parked drain for one host turn so isolated-vm's TaskEpilogue
+          // flushes unhandled rejections created inside the finalizer callback.
+          wakeDrain();
+        }
+      });
       return primordials.ReflectConstruct(target, [run], newTarget);
     },
   });
