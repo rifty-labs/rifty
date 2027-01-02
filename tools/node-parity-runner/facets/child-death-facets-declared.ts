@@ -9,15 +9,15 @@
  * 1/2/4 CPUs, no limit 16 at once: a live cell with a second answer became a `race` of 800 runs; `spawn pair
  * before wbig` gave none, declared from CI. Frequencies are those of the machine and load taken: under
  * another the most frequent is at times another (listed in PR #2387).
- * `fork pair end-t2 read` (declared): rifty itself answered another way in 1 of 30 runs on 2 CPUs, at load 14
- * (the same host timers as the `facets-races/` cells); the table run by command can red on it.
+ * `fork pair end-t2 read` (declared): rifty itself answered another way in 1 of 30 runs on 2 CPUs (load 14 at
+ * its end; the same host timers as the `facets-races/` cells); the table run by command can red on it.
  * A row: `cell | state | Node's runs | Node's answer[ | main's answer]`.
  * - `race`: Node gave more than one answer; its most frequent is declared, rifty must give it.
  * - otherwise a known difference of `main` (kinds joined by `+`): rifty must give `main`'s answer,
  *   so the row reds when `main` starts answering as Node (the log's `-` line is then `main`'s old answer,
  *   not Node's). The change takes the row out where Node was unanimous; a row with `main's m/N` becomes
- *   a `race`: compared live it would flip. Node's live answer is not checked here: a cell unanimous in
- *   25 runs gave another at load 40.
+ *   a `race`: compared live it would flip. So does one of the 35 rows (of 114 unanimous in their own runs)
+ *   that gave another answer in the 800 runs (listed in PR #2387). Node's live answer is not checked here.
  *   `main's m/N`: how often Node gave `main`'s answer, where Node gave more than one.
  * Most frequent is not always over half (12 rows), and a near tie is not settled: `fork one exit`
  * `send`, `wsmall`, `wbig`, `end` (the callback before or after `'close'`) are one race of two answers,
