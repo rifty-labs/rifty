@@ -115,7 +115,8 @@ test('pgrep of a running npm of the image has no key of its command line', async
     await route.abort();
   });
   const lines = await (await withImage(page))({
-    '.npmrc': 'registry=https://npm.acme.test/\nfetch-retries=0\n',
+    // No spinner: a frame of a running npm may come into what the terminal shows for `pgrep`.
+    '.npmrc': 'registry=https://npm.acme.test/\nfetch-retries=0\nprogress=false\n',
   });
   try {
     for (const by of ['=', ' ']) {
