@@ -205,6 +205,32 @@ describe.runIf(process.platform === 'linux')('which and command -v by the file m
         }
       });
 
+  it('a `binSh` shell without `shName` is a dash: its `command -v` prints a path whatever the mode', async () => {
+    const tree: Files = { 'first/pick': [NO_BIT.node!, 0o644] };
+    const shell = new Shell({ cwd: '/work', env: ENV, fileSystem: fileSystem(tree), binSh: true });
+    expect(await shell.run('command -v ./first/pick')).toMatchObject({
+      stdout: './first/pick\n', // dash's: «a name with /: no bit, node», `sh -c`
+      exitCode: 0,
+    });
+  });
+
+  it('a directory of the name in a nearer .bin: bash names no file without its bit after it', async () => {
+    const tree: Files = {
+      'w/node_modules/.bin/pick/in': ['', 0o644],
+      'node_modules/.bin/pick': [NO_BIT.node!, 0o644],
+    };
+    const live = host(tree);
+    try {
+      const PATH = `${ENV.PATH}:/work/w/node_modules/.bin:/work/node_modules/.bin`;
+      const answer = recorded('a directory in the nearer .bin|bash -c command -v pick', () =>
+        live.run(['bash', '-c', 'command -v pick'], { ...ENV, PATH }, '/work/w'),
+      );
+      expect(await typed(fileSystem(tree), 'command -v pick', ENV, '/work/w')).toEqual(answer);
+    } finally {
+      live.dispose();
+    }
+  });
+
   // B39 (b): the terminal's upward `node_modules/.bin`, rifty's, searched after PATH: as a PATH entry.
   for (const mode of [0o644, 0o755])
     it(`a launcher in the upward .bin, mode ${mode.toString(8)}`, async () => {

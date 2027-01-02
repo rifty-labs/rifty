@@ -819,5 +819,10 @@
     "stdout": "first/pick\n",
     "stderr": "",
     "status": 0
+  },
+  "a directory in the nearer .bin|bash -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
   }
 }
