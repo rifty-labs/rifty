@@ -87,4 +87,50 @@ describe('browserHeaders', () => {
       site: 'cross-site',
     });
   });
+
+  // C72: a page names its project's port by the loopback host it writes; Chromium's rows: preview-loopback-requests.spec.ts.
+  it.each([
+    ['localhost', 'same-site'],
+    ['127.0.0.1', 'cross-site'],
+    ['[::1]', 'cross-site'],
+    ['localhost.', 'cross-site'],
+  ])('another host than `localhost` is another site: %s', (host, site) => {
+    expect(told({ from: 4000, host })).toEqual({ origin: 'http://localhost:4000', site });
+  });
+
+  it('the own port by another host is another origin: it says `Origin` and no more of its referrer', () => {
+    expect(told({ from: 3000, host: '127.0.0.1', referrer: PAGE })).toEqual({
+      origin: 'http://localhost:3000',
+      referer: 'http://localhost:3000/',
+      site: 'cross-site',
+    });
+  });
+
+  it.each(['0.0.0.0', '[::]', '[::ffff:7f00:1]'])(
+    'no trustworthy origin is told no `Sec-Fetch-*`: %s',
+    (host) => {
+      const headers = browserHeaders(
+        3000,
+        'GET',
+        undefined,
+        { mode: 'cors', destination: '', from: 4000, host },
+        '/preview/',
+        SITE,
+      );
+      expect(Object.keys(headers).filter((name) => name.startsWith('sec-fetch-'))).toEqual([]);
+      expect(headers.origin).toBe('http://localhost:4000');
+    },
+  );
+
+  it('what a style sheet or a module of another port asks for names it, as the browser said', () => {
+    const referrer = 'http://localhost:3000/app.css?v=1';
+    expect(told({ from: 4000, referrer }).referer).toBe(referrer);
+    expect(told({ from: 3000, referrer: 'http://localhost:4000/' }).referer).toBe(
+      'http://localhost:4000/',
+    );
+  });
+
+  it.each(['origin', 'strict-origin'])('`%s` tells no path to the own port either', (policy) => {
+    expect(told({ from: 3000, referrer: PAGE, policy }).referer).toBe('http://localhost:3000/');
+  });
 });

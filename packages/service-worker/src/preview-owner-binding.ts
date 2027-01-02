@@ -99,6 +99,12 @@ export interface PreviewOwnerBinding {
   ): Promise<boolean>;
 
   /**
+   * May some project listen on `port`? At once: a request the service worker takes cannot go back to the browser,
+   * and its own `fetch` is another (no question to the user, its own COEP). A binding without it: may be.
+   */
+  mayServe?(scope: ServiceWorkerGlobalScope, port: number): boolean;
+
+  /**
    * Attach the binding's readiness listeners to `scope` and return a live
    * {@link ReadinessSignal} the route-preview pipeline gates on. Multiple
    * subscriptions per scope are supported (tests); each carries its own state.
