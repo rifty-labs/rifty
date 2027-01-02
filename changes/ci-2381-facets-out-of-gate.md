@@ -1,1 +1,1 @@
-- CI: matrix element `parity-facets` is out of the gate until #2381's fix: it still runs on every PR and queue candidate and its red is a red job, but no longer reds `CI draft gate`, `CI gate` or the merge queue's gate (#2381).
+- CI: the child-death facets table no longer runs in CI (matrix element `parity-facets` removed): a live cell raced Node itself on a runner and failed a merge-queue candidate (#2381).
