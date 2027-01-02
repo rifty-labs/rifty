@@ -1808,8 +1808,8 @@ describe('npm-shell-command — per-package progress + install stamp (ADR-0134/0
   it('a DIRTY proof blocks trusted publication and warns loudly — never trust a torn tree', async () => {
     // OPFS quota/perm failure: the write-through swallowed it per-op, but the
     // flush report exposes it (ADR-0187 Corrected). The install stays usable
-    // this session (exit 0), the claim stays PENDING (next boot re-installs
-    // instead of trusting a tree OPFS failed to hold), stderr says so.
+    // this session (exit 0), the claim stays PENDING (nothing trusts a tree
+    // OPFS failed to hold), stderr says so.
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/node_modules', { recursive: true });
     const { install } = makeRealInstall();
@@ -2410,7 +2410,7 @@ describe('npm-shell-command — background durability with authority-held FIFO',
     // snapshot cannot be PROVEN to be what the installer read (the installer
     // re-reads package.json after the eddy pin window), so the honest
     // contract is the boot promoter's: package.json moved since the snapshot
-    // → no trusted stamp, loud skip, the next boot re-installs.
+    // → no trusted stamp, loud skip.
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/node_modules', { recursive: true });
     const { install } = makeRealInstall();
@@ -2537,7 +2537,7 @@ describe('npm-shell-command — background durability with authority-held FIFO',
     // installer re-reads package.json AFTER the eddy pin window, so an edit
     // inside installFn can make the tree hold deps the snapshot never named —
     // a trusted stamp for either set would be a provenance lie. Honest
-    // outcome: no trusted stamp, loud skip, next boot re-installs.
+    // outcome: no trusted stamp, loud skip.
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/node_modules', { recursive: true });
     const install: InstallFn = async (actualOptions: string | InstallOptions) => {

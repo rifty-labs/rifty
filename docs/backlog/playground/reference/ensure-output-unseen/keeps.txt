@@ -1,0 +1,59 @@
+head 2fcb17cd82 (the product of PR t3/open-keeps-existing-tree), 2027-01-02, Chromium of Playwright 1.60
+{
+ "open": {
+  "ok": true,
+  "messages": []
+ },
+ "ls node_modules": {
+  "exit": 0,
+  "out": "zz-asks-ok  zz-ok\n"
+ },
+ "ls -la node_modules/zz-ok": {
+  "exit": 2,
+  "out": "ls: cannot access 'node_modules/zz-ok': No such file or directory\n"
+ },
+ "cat node_modules/.package-lock.json": {
+  "exit": 1,
+  "out": "cat: node_modules/.package-lock.json: No such file or directory\n"
+ },
+ "cat package.json": {
+  "exit": 0,
+  "out": "{\"dependencies\":{\"zz-asks-ok\":\"1.0.0\"},\"name\":\"app\",\"private\":true,\"version\":\"1.0.0\"}\n"
+ },
+ "node main.cjs": {
+  "exit": 0,
+  "out": "MODULE_NOT_FOUND Cannot find module 'zz-ok'\nRequire stack:\n- /home/project/main.cjs\n"
+ },
+ "npm install": {
+  "exit": 0,
+  "out": "$ npm install\nnpm: installing all from package.json…\nnpm: + zz-asks-ok@1.0.0\nnpm: + zz-ok@1.0.0\nnpm: installed 2 package(s) in 64ms\nnpm warn install-scripts 1 package has install scripts not yet covered by allowScripts:\nnpm warn install-scripts   zz-ok@1.0.0 (postinstall: echo ran > \"$INIT_CWD/ran\")\nnpm warn install-scripts\nnpm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.\n"
+ },
+ "cat ran": {
+  "exit": 0,
+  "out": "ran\n"
+ },
+ "seen": [
+  "console[page] debug: [vite] connecting...",
+  "console[page] debug: [vite] connected.",
+  "console[page] warning: PAGE CONTROL",
+  "worker be75ea6a-c7a7-4946-a58b-f8c9929a2ce8",
+  "cdp attached worker be75ea6a-c7a7-4946-a58b-f8c9929a2ce8 depth 1",
+  "worker.on(console)[be75ea6a-c7a7-4946-a58b-f8c9929a2ce8] warning: WORKER CONTROL",
+  "console[be75ea6a-c7a7-4946-a58b-f8c9929a2ce8] warning: WORKER CONTROL",
+  "worker b3888767-8358-4f9a-9c42-8d2702dbcfbb",
+  "cdp attached worker b3888767-8358-4f9a-9c42-8d2702dbcfbb depth 2",
+  "cdp-console[depth 1] warning: WORKER CONTROL",
+  "worker.on(console)[b3888767-8358-4f9a-9c42-8d2702dbcfbb] warning: NESTED WORKER CONTROL",
+  "console[b3888767-8358-4f9a-9c42-8d2702dbcfbb] warning: NESTED WORKER CONTROL",
+  "cdp-log[depth 1] warning: NESTED WORKER CONTROL",
+  "cdp-console[depth 2] warning: NESTED WORKER CONTROL",
+  "cdp attached service_worker sw.js depth 1",
+  "worker kernel-worker.js",
+  "cdp attached worker kernel-worker.js depth 1",
+  "--- opened",
+  "worker kernel-worker.js",
+  "cdp attached worker kernel-worker.js depth 2",
+  "worker kernel-worker.js",
+  "cdp attached worker kernel-worker.js depth 2"
+ ]
+}

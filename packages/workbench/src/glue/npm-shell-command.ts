@@ -134,7 +134,7 @@ export interface NpmShellCommandDeps {
   readonly relayed?: true;
   /** Drains the VFS write-through during authority-owned background settlement
    *  (npm parity: real `npm install` exit does not fsync node_modules; a
-   *  reload before the drain settles only costs a re-install, never a torn
+   *  reload before the drain settles may cost the install, never a torn
    *  stamped tree). Returns the drain's persist-failure report (ADR-0187
    *  Corrected) — a dirty report gates the install stamp (never stamp a tree
    *  OPFS failed to hold); `undefined` means "no durability tier" (memory
@@ -148,9 +148,8 @@ export interface NpmShellCommandDeps {
   /** Single owner-realm package mutation authority shared with boot/restore. */
   readonly packageAcquisitionAuthority: PackageAcquisitionAuthority;
   /** Root-aware project slug the install stamp is keyed on so the
-   *  next boot's `installStampSatisfied(slug)` REUSES this tree instead of
-   *  re-running its dependency arrival (which replaces node_modules, dropping the
-   *  user install). The active preset can change; arbitrary cwd roots require a
+   *  next `npm install` or first materialization knows this tree as the
+   *  project's own. The active preset can change; arbitrary cwd roots require a
    *  deterministic root-local identity. Defaults to the canonical cwd. */
   readonly projectSlug?: (root: string) => string;
   /** Opt-in eddy fast-install resolver URL (ADR-0182), env-config only (D-004),

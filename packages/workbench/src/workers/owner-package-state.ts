@@ -35,6 +35,7 @@ import {
 import {
   clearInstalledTree,
   clearProjectTree,
+  hasDependencyTree,
   prepareProjectInstallTree,
   seedTemplateNodeModulesFiles,
   templateNodeModulesSeedMutationIntents,
@@ -118,6 +119,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     config: OwnerPackageConfig,
   ): Readonly<Record<string, string | Uint8Array>> =>
     config.templateNodeModulesFiles ?? config.cfg.seedFiles;
+  const treeStands = (config: OwnerPackageConfig): boolean =>
+    hasDependencyTree(options.fsSync, config.cfg.root, templateNodeModulesFiles(config));
   let configured = options.initial;
   let activeProject = options.initial ? packageProject(options.initial) : null;
   const restore = createPackageRestore(options);
@@ -163,12 +166,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   const primePrefetch = (config: OwnerPackageConfig): void => {
     if (registry === undefined || originalNpm) return;
     const url = resolverUrl?.();
-    const identity = JSON.stringify([
-      config.templateId,
-      config.cfg.root,
-      config.slug,
-      config.cfg.packageJson,
-    ]);
+    const { cfg, slug } = config;
+    const identity = JSON.stringify([config.templateId, cfg.root, slug, cfg.packageJson]);
     const decision = decideInstallPrefetch({
       devFromScratch: config.fromScratch,
       resolverUrl: url,
@@ -176,10 +175,12 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       hasHandle: installPrefetch !== undefined,
       prevConfig: installPrefetchConfig,
       isStamped: () => {
+        // An open leaves a tree that stands and installs nothing (ADR-0635).
+        if (!hasFirstMaterialization(config) && treeStands(config)) return true;
         const checked = stamps.checkSync({
-          root: config.cfg.root,
-          slug: config.slug,
-          expectedPackageJsonText: config.cfg.packageJson,
+          root: cfg.root,
+          slug,
+          expectedPackageJsonText: cfg.packageJson,
         });
         return (
           checked.status === 'trusted' &&
@@ -318,7 +319,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           return;
         }
         if (command.fallback === 'install') {
-          // An open: the project's files are the user's (ADR-0635); only the tree is replaced, later.
+          // An open over no tree: the project's files are the user's (ADR-0635).
           assertInputsNotLinks(options.fsSync, root);
           staleTrees.set(
             root,
@@ -652,6 +653,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           to: packageProject(config),
           packageJsonText: config.cfg.packageJson,
           replaceTreeOnMiss: true,
+          treeStands: () => treeStands(config),
           onPromotion: (result) => {
             notKept = installNotKeptReason(result, root)?.replaceAll(root, '');
           },

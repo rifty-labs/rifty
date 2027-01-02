@@ -297,47 +297,58 @@ describe('I3 owner policy without a registry capability', () => {
     }
   }, 30_000);
 
-  it('the core actor automatic entry cannot bypass policy with its install fallback', async () => {
-    const network = snapshotOnlyNetwork();
-    const h = await openSnapshotOnlyOwner(network);
-    const root = '/core-project';
-    const definition = inspectProjectDefinition(
-      defineNodeCliProject({
-        id: 'core-project',
-        entryPath: '/main.cjs',
-        files: { '/package.json': savedSnapshotManifest, '/main.cjs': savedSnapshotSource },
-      }),
-    );
-    h.authority.mkdirSync(root, { recursive: true });
-    for (const [path, bytes] of Object.entries(definition.files))
-      h.authority.writeFileSync(`${root}${path}`, bytes);
-    h.authority.mkdirSync(`${root}/node_modules`, { recursive: true });
-    h.authority.writeFileSync(
-      `${root}/node_modules/retained-local.txt`,
-      encoder.encode('untrusted retained user bytes'),
-    );
-    h.authority.writeFileSync(`${root}/user.txt`, encoder.encode('ordinary core project file'));
-    await h.authority.flush();
-    const before = h.fs.durableSnapshot();
-    try {
-      const acquired = await h.packages.activateAndEnsure(
-        workbenchPackageConfig(definition, root, {
-          packageJsonBytes: h.authority.readFileBytesSync(`${root}/package.json`),
+  it.each(['an untrusted node_modules', 'no node_modules'])(
+    'the core actor automatic entry cannot bypass policy with its install fallback, %s',
+    async (tree) => {
+      const network = snapshotOnlyNetwork();
+      const h = await openSnapshotOnlyOwner(network);
+      const root = '/core-project';
+      const definition = inspectProjectDefinition(
+        defineNodeCliProject({
+          id: 'core-project',
+          entryPath: '/main.cjs',
+          files: { '/package.json': savedSnapshotManifest, '/main.cjs': savedSnapshotSource },
         }),
       );
-      // ADR-0635: the project still opens; the policy refusal is what it says.
-      expect
-        .soft(packageRestoreFailure(acquired))
-        .toMatch(/snapshot-only|registry.*unavailable|acquisition.*unavailable/i);
-      expect
-        .soft(h.fs.liveSnapshot(), 'refuse automatic install before claim demotion and preparation')
-        .toEqual(before);
-      expect.soft(h.fs.durableSnapshot()).toEqual(before);
-      expect.soft(network.requests).toEqual([]);
-    } finally {
-      await h.close();
-    }
-  });
+      h.authority.mkdirSync(root, { recursive: true });
+      for (const [path, bytes] of Object.entries(definition.files))
+        h.authority.writeFileSync(`${root}${path}`, bytes);
+      if (tree === 'an untrusted node_modules') {
+        h.authority.mkdirSync(`${root}/node_modules`, { recursive: true });
+        h.authority.writeFileSync(
+          `${root}/node_modules/retained-local.txt`,
+          encoder.encode('untrusted retained user bytes'),
+        );
+      }
+      h.authority.writeFileSync(`${root}/user.txt`, encoder.encode('ordinary core project file'));
+      await h.authority.flush();
+      const before = h.fs.durableSnapshot();
+      try {
+        const acquired = await h.packages.activateAndEnsure(
+          workbenchPackageConfig(definition, root, {
+            packageJsonBytes: h.authority.readFileBytesSync(`${root}/package.json`),
+          }),
+        );
+        // ADR-0635: the project still opens; the policy refusal is what it says. A tree that
+        // stands, the open leaves as it is and asks nothing for (Corrections 2027-01-02).
+        if (tree === 'no node_modules')
+          expect
+            .soft(packageRestoreFailure(acquired))
+            .toMatch(/snapshot-only|registry.*unavailable|acquisition.*unavailable/i);
+        else expect.soft(packageRestoreFailure(acquired)).toBeUndefined();
+        expect
+          .soft(
+            h.fs.liveSnapshot(),
+            'refuse automatic install before claim demotion and preparation',
+          )
+          .toEqual(before);
+        expect.soft(h.fs.durableSnapshot()).toEqual(before);
+        expect.soft(network.requests).toEqual([]);
+      } finally {
+        await h.close();
+      }
+    },
+  );
 
   it('registry-enabled companion keeps its existing deferred fallback with recorded reason', async () => {
     const network = snapshotOnlyNetwork();

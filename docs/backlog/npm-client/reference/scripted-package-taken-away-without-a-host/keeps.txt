@@ -1,0 +1,10 @@
+head 2fcb17cd82 (the product of PR t3/open-keeps-existing-tree), 2027-01-02, Chromium of Playwright 1.60
+
+# probe.spec.ts, summary
+zz-scripted@1.0.0 | after npm install: there | opened again: there, healthy, said 0, console lines with its name, skipped platform packages aside: 0
+zz-scripted@1.0.0 | after npm install: there | opened again: there, healthy, said 0, console lines with its name, skipped platform packages aside: 0
+there, then gone: 0 of 2
+
+# probe.spec.ts, reopened / installed
+zz-scripted@1.0.0, optionalDependencies | installed {"exit": 0, "isThere": true, "ran": 1, "disposition": "healthy", "said": []} | reopened {"isThere": true, "ran": 1, "disposition": "healthy", "said": []}
+zz-scripted@1.0.0, dependencies | installed {"exit": 0, "isThere": true, "ran": 1, "disposition": "healthy", "said": []} | reopened {"isThere": true, "ran": 1, "disposition": "healthy", "said": []}

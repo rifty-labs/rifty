@@ -1,6 +1,7 @@
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { InstallStampPromotionResult } from '../glue/install-stamp-authority.ts';
 import {
+  type AcquisitionProvenance,
   PackageAcquisitionError,
   type PackageAcquisitionProject,
   type PackageMutationTransition,
@@ -9,6 +10,10 @@ import {
 export function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** A tree an open left as it stands: nothing is read of it, so no count is known. */
+export const keptTreeProvenance = (project: PackageAcquisitionProject): AcquisitionProvenance =>
+  Object.freeze({ outcome: 'existing', identity: project.identity, packages: 0 });
 
 /** What the user reads when a project opens without its packages (ADR-0635). */
 export function restoreFailureText(error: unknown, root: string): string {

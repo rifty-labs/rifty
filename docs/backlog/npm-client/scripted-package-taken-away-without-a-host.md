@@ -3,9 +3,9 @@ area: npm-client
 status: draft
 title: An install where nobody runs scripts takes away an optional package whose script has run
 created: 2027-01-01
-why: the package was there and its script had run; after an edit of package.json the next open of the project leaves it out, healthy and without a word, and the first sign is `Cannot find module`
-user_story: As a developer who ran `npm install` in the terminal, I want the packages it installed to be there when I open the project again, but today an optional one with an install script is gone
-sources: [docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/table.mts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/probe.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/works.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/main.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/prototypes.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/copied-tree.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/toolchain-install.no-coi.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/toolchain-install-main.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/toolchain-install-pr-2359.txt, docs/adr/playground/0635-a-project-opens-without-its-packages-and-the-user-restores-them.md, docs/public/compat/package-tooling.md, PR #2327, PR #2359]
+why: the package was there and its script had run; after an edit of package.json the next no-COI `toolchain.install` leaves it out, with one warning, and the first sign is `Cannot find module`
+user_story: As a developer who ran `npm install` in the terminal, I want the packages it installed to be there after `toolchain.install`, but today an optional one with an install script is gone
+sources: [docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/keeps.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/table.mts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/probe.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/works.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/main.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/prototypes.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/copied-tree.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/toolchain-install.no-coi.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/toolchain-install-main.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/toolchain-install-pr-2359.txt, docs/adr/playground/0635-a-project-opens-without-its-packages-and-the-user-restores-them.md, docs/public/compat/package-tooling.md, PR #2327, PR #2359]
 code: [packages/npm-client/src/install-packages.ts, packages/npm-client/src/project-tree.ts, packages/npm-client/src/installed-tree-record.ts, packages/workbench/src/workers/owner-package-state.ts, packages/workbench/src/workers/no-coi-toolchain-install.ts]
 ---
 
@@ -23,7 +23,8 @@ Runs: `main` d6488c5f3f, Node v24.16.0, Linux x64, npm 11.21.3, a local registry
 
 | | the package is optional | the package is required |
 |---|---|---|
-| the Workbench opens the project again | gone; `healthy`, no issue, no line with its name on the console | there; `degraded`, the refusal is the issue |
+| the Workbench opens the project again, `main` before 2027-01-02 | gone; `healthy`, no issue, no line with its name on the console | there; `degraded`, the refusal is the issue |
+| the same since (`keeps.txt`: "opened again: there, healthy, said 0"; the open installs nothing over a tree that stands, ADR-0635 Corrections) | there, its script ran once; `healthy` | there, its script ran once; `healthy` |
 | no-COI `toolchain.install` | gone; one warning on the sandbox's `stderr` | there; the install is refused |
 
 npm and rifty's terminal keep such a package and do not run its script again, of a registry package; the script of a
@@ -57,9 +58,8 @@ npm's record of the tree, `node_modules/.package-lock.json`: "which packages are
 (`installed-tree-record.ts`). The decision does not have it: `refusal()` (`install-packages.ts`) goes by the
 script alone, while the tree is resolved; the record is asked later, by `finishedPackages`.
 
-And an open does not get that far. ADR-0635: "An old `node_modules` is replaced at the installer's `beforeLink`".
-`prepareEnsure` (`owner-package-state.ts`) marks the tree for it, and the acquisition does not vouch for the tree it hands over:
-"A claim handed over is of a tree something else may have changed since" (`package-acquisition-authority.ts`).
+An open over a tree that stands no longer installs (ADR-0635 Corrections, 2027-01-02); over no tree there is no such package.
+What is left is `toolchain.install` and an embedder's `install()`.
 
 ## Tried, not merged
 
@@ -83,40 +83,23 @@ run, by the two probes above.
 PR #2327 (`optional-directory-script-without-a-host.md`) opens this loss where `main` refuses the install: 540 steps of that
 item's table. With prototype 1 under it 108 are left, all of them `npm ci`, which puts every package there anew.
 
-## The question above it
+## The question above it — answered 2027-01-02
 
-"When a project opens, the Workbench changes the tree without a word and stays healthy." ADR-0635: "An old `node_modules` is
-replaced at the installer's `beforeLink`: everything resolved, fetched and checked, only writes left. An install that fails
-before that, at open or in the terminal, leaves the old tree."
+The owner's decision (verbatim in ADR-0635 Corrections): an open leaves a `node_modules` that stands as it is, as on a machine;
+the user installs. It installs only where there is none, or an empty one. What became of the eight rows, measured on the head
+of that change (lane rows `tests/browser-unit/open-keeps-existing-tree.spec.ts`, `pnpm-tree-kept-at-open.spec.ts`,
+`npm-cut-kept-at-open.spec.ts`):
 
-Two files: npm's record, `node_modules/.package-lock.json`, and rifty's install record, `node_modules/.rifty-install-stamp.json`.
-Today an open replaces the tree where the install record is gone (rows 2, 6 and 7), or where `package.json` (row 3) or
-`package-lock.json` (`refused-rename-onto-tree-drops-record.md`, `npm install` with nothing to do) has changed since the install; npm's
-record is not asked. Where the install is refused, the tree stays (row 5).
-
-| item | what happens | what the user sees | how often | what it runs into |
-|---|---|---|---|---|
-| 1. `../playground/structured-execution-diagnostics.md`, `reference/ensure-output-unseen/` there | a warning of the install at open is written and goes nowhere | "DevTools console 0 messages"; "the terminal nothing until typed" | not measured | "ADR before `ready`": a new owner-to-page mechanism |
-| 2. `refused-rename-onto-tree-drops-record.md` | with COI a call that leaves `node_modules` as it is (`mkdir -p node_modules`, `touch`, a refused rename) drops the install record, `.rifty-install-stamp.json`; the next open replaces the tree, the user's edits in it are gone. Of 34 calls after which Node has its tree `.rifty-install-stamp.json` is gone at 20 (`reference/calls-that-leave-the-tree-drop-the-record/main.txt`). Three attempts were not merged | `healthy` | not measured | ADR-0261; after a cut npm the same `mkdir` of `node_modules` is what brings the package back at the next open |
-| 3. this item, optional | a package whose script has run is gone after an edit of package.json; one call of each, before that, worked in 15 of 15 | `healthy`, no issue, no line with its name, skipped platform packages aside | an optional one in 21 of 187 (not a random sample) and 4 of 192 lock files; in 16 and 2 one that goes when put alone into a Vite project; the projects themselves were not run | ADR-0635, and npm's record, `node_modules/.package-lock.json`, is not asked in `refusal()`; no-COI: only that npm's record is not asked |
-| 4. `hand-patch-without-trusted-record.md`, `reference/hand-patch-after-open/` | the tree installed at an open has no `node_modules/.package-lock.json`; an edit by hand in a package is lost at the first `npm install` in the terminal; npm keeps it | exit 0, the lines of any `npm install`, none of the edit | not measured | whether the tree installed at an open gets npm's record: ADR-0635 "Its own are `node_modules` and the install claim" (the claim is `.rifty-install-stamp.json`), ADR-0261 "This is not a `node_modules` content hash" |
-| 5. this item, required | all is there, and the install is refused after an edit of package.json | `degraded`, the refusal | such a package in 70 of 187 (not a random sample) and 17 of 192 lock files; none of them was run | ADR-0635, and npm's record, `node_modules/.package-lock.json`, is not asked in `refusal()`; no-COI: only that npm's record is not asked |
-| 6. `pnpm-tree-replaced-at-open.md` | after `pnpm install` the next open puts rifty's tree in place of pnpm's; 14 paths not as on Node, with a dependency added 21; an edit in a package does not load ("none, Node: loads"), its file stays in `node_modules/.pnpm`; a file of one's own, `node_modules/mine.txt`, is gone ("absent, Node: there") | `healthy`; the next `pnpm install`: exit 0, "Already up to date", and the 14 stay | not measured | ADR-0635, and the install record, `.rifty-install-stamp.json`, is gone after `pnpm install` |
-| 7. `install-record-visible-in-node-modules.md`, `reference/scripted-package-taken-away-without-a-host/copied-tree.txt` | with COI the `node_modules` of another installed project, `a`, is copied over the project's own: `cp -r a/node_modules .`, typed in the terminal or by a program's `execSync`, ends with exit 0, the edit and the package of `a` are there and the install record, `.rifty-install-stamp.json`, is gone; after the next open the edit and the package of `a` are gone. `fs.cpSync` of the same: ok, both are there, the install record gone too; after the next open both are gone. By `spawn` of `cp`, no shell: the install record stays, and both are there after the open too. By `fs.promises.cp`: ok, both are there, the install record stays, and both are there after the open too | `healthy`, issues 0 | not measured | ADR-0261, ADR-0307 |
-| 8. `hand-patch-without-trusted-record.md` by another way: no-COI `toolchain.install`, no open; part 2 of `reference/scripted-package-taken-away-without-a-host/toolchain-install-main.txt` | a file of a package without a script, changed by hand in an installed project, is the published one again after the second of two installs in a row, after one in a new session, and after one in a copy of the project (`fs.cpSync`, `cp -r`); after the first install in the same session it is as changed. npm keeps it in each, a new session aside, which npm does not have; `npm install` typed in the terminal keeps it in all but the copy. With PR #2359 (held, draft) the same for a package with a script under `ignore-scripts=true`, its file changed by its `postinstall` (`reference/scripted-package-taken-away-without-a-host/toolchain-install-pr-2359.txt`); on `main` that install is refused and the file stays | `resolves`, nothing on `stderr` | not measured | ADR-0635; `hand-patch-without-trusted-record.md`. `toolchain.install` does not hand `keptTree` to the installer and in these projects (no package substituted) leaves no record of the tree, `node_modules/.package-lock.json`: by the code, not checked by a run |
-
-Row 8 is printed by `reference/scripted-package-taken-away-without-a-host/toolchain-install.no-coi.spec.ts`: on `main`, and on the branch of PR #2359 for its output.
-
-The question: when an open replaces `node_modules`, what does it go by, and is the user told? Three answers, and which of the eight
-rows each settles by what was measured:
-
-- (a) The open trusts npm's record, `node_modules/.package-lock.json`. Settles none by what was measured: no such open was run.
-  Prototype 1 is not that: it asks the file while an install is resolved, and left the optional package of this item gone at a
-  Workbench's open. The tree installed at an open has no such file (`reference/hand-patch-after-open/main.txt`).
-- (b) The tree is replaced, and the user is told. Settles none by what was measured: not run. It is about rows 2, 3, 6 and 7, where an open
-  changes the tree and the user sees `healthy`. In row 5 all is there, and the user sees `degraded`, the refusal, today. A warning of
-  the install at open goes nowhere today (row 1).
-- (c) As now. Settles none: all eight stay as in the table.
+| item | now |
+|---|---|
+| 1. `../playground/structured-execution-diagnostics.md` | narrower: a warning of the open's install goes nowhere where the open still installs, a project with no `node_modules` |
+| 2. `refused-rename-onto-tree-drops-record.md` | the open keeps the tree ("opened: the edit there, mine.txt there", 9 of 9 calls, its `keeps.txt`); the loss moves to the next bare `npm install` typed (`"edit":false,"mine":false`, 7 of 7 states where the record no longer vouches) |
+| 3. this item, optional | COI: gone, the package there after the open (`keeps.txt`); no-COI `toolchain.install`: stays |
+| 4. `hand-patch-without-trusted-record.md` | not touched |
+| 5. this item, required | COI: gone, `healthy`, the package there (`keeps.txt`); no-COI `toolchain.install`: stays |
+| 6. the pnpm item (deleted) | gone: the tree `pnpm install` left stays, as on Node (`pnpm-tree-kept-at-open.spec.ts`) |
+| 7. `install-record-visible-in-node-modules.md` | the open keeps the copy (`reference/open-after-copy/keeps.txt`: 12 of 12 ways); as 2, the next bare `npm install` writes its packages anew |
+| 8. `hand-patch-without-trusted-record.md` by `toolchain.install` | not touched |
 
 ## Beside it
 
@@ -126,4 +109,5 @@ Dedup: `bundled-install-scripts-without-a-host.md` is about scripts inside anoth
 
 ## Next
 
-Owner npm-client with the Workbench. Trigger: the answer to the question above.
+Owner npm-client: the no-COI `toolchain.install` rows. A typed `npm install` over a tree without a trusted record (rows 2
+and 7): a separate step.
