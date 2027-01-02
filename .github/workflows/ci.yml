@@ -205,6 +205,7 @@ jobs:
           - { suite: isolate-host, shard: 1, shardTotal: 2 }
           - { suite: isolate-host, shard: 2, shardTotal: 2 }
           - { suite: parity }
+          - { suite: parity-facets } # child-death facets, ~2 min beside `parity`, off its path
     steps:
       # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
@@ -246,7 +247,9 @@ jobs:
       - if: ${{ !cancelled() && matrix.suite == 'parity' }}
         timeout-minutes: 20
         run: pnpm test:esm-graph-matrix
-      - if: ${{ !cancelled() && matrix.suite != 'parity' }} # CI gate: files each shard ran
+      - if: matrix.suite == 'parity-facets'
+        run: pnpm test:parity '' tools/node-parity-runner/facets
+      - if: ${{ !cancelled() && !startsWith(matrix.suite, 'parity') }} # CI gate: files each shard ran
         uses: actions/upload-artifact@v4
         with:
           name: test-ids-${{ matrix.suite == 'run' && 'node-run' || matrix.suite }}-${{ matrix.shard }}

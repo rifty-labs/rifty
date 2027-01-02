@@ -35,6 +35,35 @@ In-process, Node 24.16.0 vs PR #1046 (2026-12-23), signals to a same-realm child
 - A caught signal with only a `setImmediate` left can go unheard.
 - `process.on('SIGKILL', …)` in the child is accepted. Node throws `uv_signal_start EINVAL`.
 
+### B13(a): the model a fix starts from, and its table
+
+A proposal, not proven by code (no prototype); closed attempt #2308 changed the child's facets at two
+moments and its parent saw it neither alive nor dead between them. The rule:
+
+1. At the moment of death only the child's code stops: it runs and prints nothing more.
+2. At the child's term everything its parent sees changes at once: the ends of its output, its IPC
+   channel, its stdin (a pending write gets `EPIPE`), its pid (`ESRCH`).
+3. Only `'exit'` (and `'close'` after it) waits in the queue: one by one, in the order of deaths, each
+   one's ticks and promises before the next.
+
+Until its term the child is alive for its parent in every facet. Decided for the next attempt (not
+properties of `main`): the term is `REAP_AFTER_MS = 3` from the death, and not before
+`REAP_AFTER_TURNS = 5` turns of the parent's loop (the longest `setImmediate` chain Node holds by
+majority in the gate, 4, plus one; with turns of `t` the child is heard no earlier than `5t`); only a
+program with a loop hears its child later, the host's glue at once; a zombie is in no
+`snapshot()`/`list()`, `kill(pid[, 0])` answers it. Open: kind 5 — the child's own end would wait for a
+killed sibling's floor, where Node and `main` do not delay it (hold it only behind a sibling whose term
+came, or declare it); the row `timeout -s TERM|INT 25 node start.cjs x` of `tests/no-coi/no-coi-stop.spec.ts`,
+whose expectation such a fix changes.
+
+Acceptance: the facets table `tools/node-parity-runner/facets/` (347 cells, action × moment × scenario ×
+`spawn`/`fork`, kinds 4 and 5 as rows; CI matrix `parity-facets`; `pnpm test:parity '' tools/node-parity-runner/facets`).
+Four cells of kind 4 (`fork` after 2 or 4 `setImmediate`) race in `main` itself (1 of 55 runs), in no gate:
+`tools/node-parity-runner/facets-races/`; a fix gives them one answer and moves them into the table.
+Its declared cells (`child-death-facets-declared.ts`) name `main`'s known differences by kind; a fix
+takes out each row it makes Node's. Already on `main`, not only on the closed branch (`pid-gone-first`):
+a killed fork's pid is `ESRCH` while `signalCode` is `null` and its channel open.
+
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`):
 
