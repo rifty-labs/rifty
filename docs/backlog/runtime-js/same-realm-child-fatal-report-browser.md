@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: "In Chromium a same-realm `node` child that exits or throws in its body, or exits in a promise job, leaves its parent nothing on stdout and stderr"
+title: "In Chromium a same-realm `node` child that ends before its loop's next task loses what its body wrote; in `queueMicrotask` it ends the whole Worker"
 created: 2027-01-01
 why: a program that prints and calls `process.exit()`, as many CLIs do, ends with status 0 and no output; one that dies of an error, with status 1 and no message
 sources: [tests/browser-unit/same-realm-shebang.spec.ts, PR-2276]
@@ -21,6 +21,12 @@ Found by B09 (2027-01-01) in Chromium (Playwright 1.60.0 headless shell), `spawn
 | `process.stdout.write('pre\n', () => process.exit(0))` | 0, `pre\n`, `""` | 0, `""`, `""` |
 | `SAY Promise.resolve().then(() => process.exit(0))` | 0, `pre\n`, `perr\n` | 0, `""`, `""` |
 | `SAY (async () => { await null; process.exit(0) })()` | 0, `pre\n`, `perr\n` | 0, `""`, `""` |
+| `SAY process.nextTick(() => process.exit(0))` | 0, `pre\n`, `perr\n` | 0, `""`, `""` |
+| `SAY process.stdin.on('end', () => process.exit(0)).resume()`, the parent ends `child.stdin` | 0, `pre\n`, `perr\n` | 0, `""`, `""` |
+| `process.on('uncaughtException', () => { console.log('caught'); process.exit(4) }); SAY null.f` | 4, `pre\ncaught\n`, `perr\n` | 4, `""`, `""` |
+| `SAY process.nextTick(() => { null.f })` | 1, `pre\n`, `perr` and the report | 1, `""`, the `TypeError` and its stack |
+| `SAY queueMicrotask(() => process.exit(0))` | 0, `pre\n`, `perr\n` | the Worker ends (`exit`, `reason: 'error'`); no callback in the parent |
+| `SAY queueMicrotask(() => { null.f })` | 1, `pre\n`, `perr` and the report | the same end of the Worker |
 | `SAY process.exit(2)` | 2, `pre\n`, `perr\n` | 2, `""`, `""` |
 | `SAY null.f` | 1, `pre\n`, `perr` and the report | 1, `""`, `""` |
 | `let b = ;` | 1, `""`, the report | 1, `""`, `""` |
@@ -28,7 +34,8 @@ Found by B09 (2027-01-01) in Chromium (Playwright 1.60.0 headless shell), `spawn
 | `console.log('pre'); setTimeout(() => { throw new Error('late') }, 5)` | 1, `pre\n`, the report | 1, `pre\n`, `Error: late` and its stack |
 
 `SAY` = `console.log('pre'); console.error('perr');`. The status 0 rows: 20 of 20 runs each by `execFile('node', [f])`,
-`spawn('node', [f])` and `fork(f, { silent: true })`; the others: one run, `execFile`. By `spawn` the parent's `child.stdout`
+`spawn('node', [f])` and `fork(f, { silent: true })`, but for the `nextTick` row (10 of 10) and the stdin one (5 of 5, `execFile`); `uncaughtException`, the
+`nextTick` throw and the `queueMicrotask` rows: 5 of 5; the others: one run, `execFile`. What is written in the tick itself, or in a stdin `'data'` or `'end'` listener, arrives. By `spawn` the parent's `child.stdout`
 gives `'end'` and `'close'` and no `'data'`; the same after `process.reallyExit(0)`, and `child.stderr` after
 `process.kill(process.pid, 'SIGKILL')`.
 
