@@ -452,10 +452,9 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
       '/project/global/tool': bin('global'),
       '/project/global/mine': bin('mine'),
     });
-    for (const file of ['app/build.sh', 'app/node_modules/.bin/tool']) {
-      const bytes = fs.readFileBytesSync(`/project/${file}`);
-      fs.writeFileSync(`/project/${file}`, bytes, 0o755);
-    }
+    // A write keeps a file's mode, as Node's: chmod gives the bit.
+    for (const file of ['app/build.sh', 'app/node_modules/.bin/tool'])
+      fs.chmodSync(`/project/${file}`, 0o755);
     const env = { PATH: '/project/global:/usr/bin:/bin' };
     const script = async (name: string) => {
       const ran = await run(`npm run -s ${name}`, { cwd: '/project/app', env });

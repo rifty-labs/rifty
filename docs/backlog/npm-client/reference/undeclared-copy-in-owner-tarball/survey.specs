@@ -1,0 +1,11 @@
+npm@12.2.3
+aws-cdk-lib@2.280.1
+@aws-cdk/cloud-assembly-schema@56.4.0
+projen@0.105.51
+cdk8s@2.70.149
+cdk8s-plus-30@2.4.10
+snyk@1.1310.0
+@oracle/suitecloud-cli@4.1.1
+@unbrained/pm-cli@2026.12.31
+byterover-cli@3.16.1
+@salesforce/cli@2.162.7
