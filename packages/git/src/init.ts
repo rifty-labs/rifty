@@ -2,19 +2,15 @@
 import { dirname, joinPath } from '@riftydev/vfs/internal';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { getSwitch, setSettings } from './repo-config.ts';
+import { setSettings } from './repo-config.ts';
 import { assertNewName } from './switch-ref.ts';
 
-/** What git sets in every new repository, over a `config` that is there too. */
-const CORE = [
+/** A `config` of rifty's own; one that is there stays as it is. */
+const CONFIG = [
   ['core.repositoryformatversion', '0'],
   ['core.filemode', 'true'],
   ['core.bare', 'false'],
-] as const;
-/** Git sets it where nothing does. */
-const LOGS = ['core.logallrefupdates', 'true'] as const;
-/** In a `config` rifty makes. */
-const LINKS_AND_CASE = [
+  ['core.logallrefupdates', 'true'],
   ['core.symlinks', 'false'],
   ['core.ignorecase', 'false'],
 ] as const;
@@ -41,18 +37,13 @@ export async function initRepository(
     await make(dirname(path));
     await io.mkdir(path);
   };
-  // As git: no HEAD is a new repository. What is missing is made; a HEAD there stays.
+  // As git: no HEAD is a new repository. What is missing is made; a HEAD or config there stays.
   const fresh = !(await present(`${dotgit}/HEAD`));
   if (fresh) assertNewName(branch);
   for (const sub of ['hooks', 'info', 'objects/info', 'objects/pack', 'refs/heads', 'refs/tags'])
     await make(`${dotgit}/${sub}`);
-  const configured = await present(`${dotgit}/config`);
   // In one write, and HEAD last: an init that ended early is made again, whole.
-  if (!configured) await (await setSettings(fs, dir, [...CORE, LOGS, ...LINKS_AND_CASE]))();
-  else if (fresh) {
-    const logs = (await getSwitch(fs, dir, LOGS[0])) === undefined ? [LOGS] : [];
-    await (await setSettings(fs, dir, [...CORE, ...logs]))();
-  }
+  if (!(await present(`${dotgit}/config`))) await (await setSettings(fs, dir, CONFIG))();
   if (fresh) await io.writeFile(`${dotgit}/HEAD`, `ref: refs/heads/${branch}\n`);
   return { fresh, gitdir: dotgit };
 }

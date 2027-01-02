@@ -22,7 +22,8 @@ contract rows under "declared:" in `git-initial-baseline.contract.test.ts` (they
   switch -c x` in such a repository, the root on `x` (`reference/h61-unborn-commands-probe.json`, row
   "no commits yet: switch -c").
 - A starter whose branch ref the user removed, beside the starter commit alone: a new root of the
-  working tree, edits since the first one included.
+  working tree, edits since the first one included. A tag or a remote-tracking ref beside it does not
+  hold it back, and keeps its commit.
 - The same where the one commit is the user's own but equal to the starter's: a root `Initial commit`
   made with no `user.name` and `user.email` set (rifty's default is `rifty <rifty@localhost>`), then the
   ref removed. That commit stays in `.git/objects`, named by nothing (probed, as on main).

@@ -50,12 +50,14 @@ ref, no object of others (`packages/workbench/src/glue/git-initial-baseline.cont
 there" = returns before the index, no error). By row:
 
 - 1 and 2: stops there. Left: a removed ref beside the starter commit alone is still committed
-  (declared: `starter-commit-user-repository-without-commits.md`).
+  (declared: `starter-commit-user-repository-without-commits.md`); beside it a `HEAD` naming a branch git
+  refuses (`ref: refs/heads/a..b`): index rebuilt, project closed, as before; text refs in a circle
+  (`HEAD` holding `ref: HEAD`): index kept, project closed, as before.
 - 3: stops there beside commits of the user's; the project opens and Source Control shows git's refusal
   (H60; browser row in `tests/e2e/starter-commit-keeps-broken-branch.spec.ts`). Left: beside no commit
   but the starter's own (ref of a starter removed, `config` broken) index dropped, project closed.
 - 4: a loop in `HEAD` or `.git` and every `.git` file: stops there. Left: a loop in the branch ref,
-  `refs` or `packed-refs`, as in the table.
+  `refs` or `packed-refs`, as in the table, and one in place of an object under a removed ref.
 
 ## Question
 

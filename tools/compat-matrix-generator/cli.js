@@ -276,7 +276,7 @@ const matrices = [
       [
         '`init` / `init <dir>` / `-b` / `-q`',
         '⚠️',
-        'As git 2.53, except that the first branch is `main` without `-b` (or `-c init.defaultBranch`; no file of settings is read) and no template is copied (no sample hooks). A `.git` without `HEAD` is new (its `config` kept, `core.repositoryformatversion`, `core.filemode` and `core.bare` set in it), missing `objects`/`refs` are made, a `HEAD` there stays (`packages/shell/tests/git-init-parity.test.ts`). Over a repository that is there git sets these three once more, rifty does not (backlog `shell/git-status-other-forms`). Refused by name: `--bare`, `--shared`, `--template=<dir>`, `--separate-git-dir`, `--object-format`, `--ref-format`.',
+        'As git 2.53, except that the first branch is `main` without `-b` (or `-c init.defaultBranch`; no file of settings is read) and no template is copied (no sample hooks). A `.git` without `HEAD` is new, missing `objects`/`refs` are made, a `HEAD` there stays (`packages/shell/tests/git-init-parity.test.ts`). A `config` that is there stays as it is; git sets `core.repositoryformatversion`, `core.filemode`, `core.bare` and, where unset, `core.logallrefupdates` in it, and stops at one whose format or values it does not take (backlog `shell/git-status-other-forms`). Refused by name: `--bare`, `--shared`, `--template=<dir>`, `--separate-git-dir`, `--object-format`, `--ref-format`.',
       ],
       [
         'Playground starter commit (every open)',

@@ -34,8 +34,10 @@ code: [packages/shell/src/commands/_git-status.ts]
 - Names past U+FFFF sort before U+E000–U+FFFF: rifty compares UTF-16 units, git bytes.
 - `git update-index --assume-unchanged a` by another git, then an edit or `chmod +x a`: git reports nothing and `add -A`
   leaves `a`, rifty reports ` M a` and stages it (`commit -a` passes over it).
-- `git init`: `link/../new` goes to `new`, git follows the link first. Over a repository that is there git sets
-  `core.repositoryformatversion`, `core.filemode` and `core.bare` once more, rifty leaves `config`. `-b HEAD`, `-b @` are refused,
+- `git init`: `link/../new` goes to `new`, git follows the link first. In a `config` that is there,
+  with `HEAD` or without, git sets `core.repositoryformatversion`, `core.filemode`, `core.bare` and, where unset,
+  `core.logallrefupdates`, and stops (128) at a format past 1 or a value it cannot read; rifty leaves the file as it
+  is, status 0 (so a `filemode = false` of an init that an earlier rifty left half made stays). `-b HEAD`, `-b @` are refused,
   git takes them. Onto a file: status 1 and other words.
 - Detached: git names what was checked out (`HEAD detached at v1`, `from …`), rifty the commit HEAD is
   at. Needs a reflog.
