@@ -11,7 +11,7 @@ import { forkAfterImmediatesCase } from '../facets/child-death-facets-program.ts
  *   `fork pair end-imm4`: Node 48 / 7, `main` 55.
  * Declared here: `main`'s majority, so a red run is its race (or a change). Run it N times:
  * `for i in $(seq 20); do pnpm test:parity '' tools/node-parity-runner/facets-races; done`.
- * Acceptance of a fix: each cell gives one answer; back into the table (`../facets/`).
+ * Acceptance: each cell gives one answer; then it belongs in the table (`../facets/`).
  */
 import type { ParityCase } from '../src/types.ts';
 

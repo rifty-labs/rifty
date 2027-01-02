@@ -7,7 +7,7 @@
  * A row: `cell | state | Node's runs | Node's answer[ | main's answer]`.
  * - `race`: Node gave more than one answer; its majority is declared, rifty must give it.
  * - otherwise a known difference of `main` (kinds joined by `+`): rifty must give `main`'s answer,
- *   so the row reds when `main` starts answering as Node and the fix must take it out. Node's live
+ *   so the row reds when `main` starts answering as Node, and the change must take it out. Node's live
  *   answer is not checked here: a cell unanimous in 25 runs gave another at load 40.
  *   `main's m/N`: how often Node gave `main`'s answer, where Node gave more than one.
  * Kinds of a child's death by a signal (B13(a), `docs/backlog/runtime-js/child-lifecycle-gaps.md`):
