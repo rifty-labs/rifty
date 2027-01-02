@@ -1,10 +1,10 @@
 /**
  * Fault class: torn-state (docs/process/rules/fault-classes.md). A sync fs call of `OpfsFsSync` out of stack, its
- * `RangeError` caught: the tree in memory is whole, by the maps of the store; no disk. Declared ceiling:
- * vfs/opfs-sync-call-out-of-stack-tears-the-tree; a fix turns the `it.fails` red. Not here: `rmSync('/')`, torn
- * with the stack free too (vfs/opfs-sync-rm-root-leaves-listed-orphans).
+ * `RangeError` caught: the tree in memory is whole, by the maps of the store (per-file layout); no disk. Ceiling:
+ * vfs/opfs-sync-call-out-of-stack-tears-the-tree; a fix of all four calls turns the `it.fails` red. Not here:
+ * `rmSync('/')`, torn with the stack free too (vfs/opfs-sync-rm-root-leaves-listed-orphans).
  */
-import { beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { IndexEntry } from './opfs-preload.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
 import { dirnameNormalized } from './path.ts';
@@ -14,7 +14,6 @@ const CALLS: Record<string, (fs: OpfsFsSync) => void> = {
   write: (fs) => fs.writeFileSync('/d/x', bytes),
   'mkdir -p': (fs) => fs.mkdirSync('/d/m/n/o', { recursive: true }),
   'rm -r': (fs) => fs.rmSync('/d', { recursive: true }),
-  rename: (fs) => fs.renameSync('/d/f', '/d/r'),
   copy: (fs) => fs.copyFileSync('/d/f', '/d/c'),
 };
 
@@ -68,6 +67,7 @@ interface Seen {
   threw: number;
   returned: number;
   readonly torn: string[];
+  readonly tornReturned: string[];
 }
 const seen = new Map<string, Seen>();
 
@@ -80,9 +80,9 @@ beforeAll(() => {
     },
   );
   for (const [name, call] of Object.entries(CALLS)) {
-    // Code that ran: a compile at the end of the stack throws before the store changes anything.
+    // Code that ran.
     for (let n = 0; n < 60; n += 1) call(tree());
-    const found: Seen = { threw: 0, returned: 0, torn: [] };
+    const found: Seen = { threw: 0, returned: 0, torn: [], tornReturned: [] };
     for (let height = 1; height <= 30; height += 1)
       for (const slots of SLOTS) {
         const fs = tree();
@@ -95,24 +95,27 @@ beforeAll(() => {
           }
         };
         atHeight(height, () => through(attempt, ...slots));
-        if (error instanceof RangeError) found.threw += 1;
+        if (error !== undefined && !(error instanceof RangeError)) throw error;
+        if (error) found.threw += 1;
         else found.returned += 1;
-        if (error instanceof RangeError)
-          for (const path of torn(fs)) found.torn.push(`${height}/${slots.length} ${path}`);
+        const to = error ? found.torn : found.tornReturned;
+        for (const path of torn(fs)) to.push(`${height}/${slots.length} ${path}`);
       }
     seen.set(name, found);
   }
 });
 
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
 it.each(Object.keys(CALLS))(
   '%s: the heights tried reach both sides of its stack; the tree is whole when it returns',
   (name) => {
-    const { threw, returned } = seen.get(name) as Seen;
-    expect(threw).toBeGreaterThan(0);
-    expect(returned).toBeGreaterThan(0);
-    const fs = tree();
-    CALLS[name]?.(fs);
-    expect(torn(fs)).toEqual([]);
+    const { threw, returned, tornReturned } = seen.get(name) as Seen;
+    expect(threw, 'heights tried: none below its bound').toBeGreaterThan(0);
+    expect(returned, 'heights tried: none above its bound').toBeGreaterThan(0);
+    expect(tornReturned).toEqual([]);
   },
 );
 

@@ -209,7 +209,7 @@ export const fsMatrix = {
     [
       'A sync call near the end of the stack, in the realm that owns an OPFS store (by the code: the SDK without isolation)',
       '⚠️',
-      'May lose its change silently, or stop the saving: whether it throws `RangeError` or returns, its change can be in memory and not on the disk while `flush()` reports 0 failures, or nothing after it is saved until the storage is opened again; a later call may also take from the disk what was saved before. `backlog/vfs/opfs-drain-enqueue-out-of-stack-never-settles`, `backlog/vfs/opfs-sync-call-out-of-stack-tears-the-tree`',
+      'May lose its change silently, or stop the saving: whether it throws `RangeError` or returns, its change can be in memory and not on the disk while `flush()` reports 0 failures, or nothing after it is saved until the storage is opened again; a later call may also take from the disk what was saved before, and a `flush()` or `fence()` called there may lose the changes made before it. `backlog/vfs/opfs-drain-enqueue-out-of-stack-never-settles`, `backlog/vfs/opfs-sync-call-out-of-stack-tears-the-tree`',
     ],
     [
       "Many concurrent reads of the replica's async view (`asyncVfs()` after `initBackend` with storage, in an embedder's own Worker) behind thousands of writes not yet saved",

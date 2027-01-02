@@ -250,20 +250,20 @@ writealone       517       0       0 |  | no answer 0, left out 0, lost from a w
 mkdiralone       517       0       0 |  | no answer 0, left out 0, lost from a whole tree 0
 chmod            522       0       0 |  | no answer 0, left out 0, lost from a whole tree 0
 utimes           523       0       0 |  | no answer 0, left out 0, lost from a whole tree 0
-## programs-by-tree.mjs probe
-probe barriers-only      {"programs":900,"op without its executor":419,"flush() does not answer":412,"calls that return on main":40868,"of them throw here":652,"programs with such a call":376,"silent":197,"silent lost":152,"silent stays":88,"calls that throw on main and return here":8} by height {"300-819":506,"1-61":22,"62-299":124}
-probe calls-only         {"programs":900,"calls that return on main":40868,"of them throw here":24891,"programs with such a call":900,"silent":28,"silent lost":22,"silent, of a call that returned":28,"silent stays":13,"calls that throw on main and return here":10,"flush() does not answer":9} by height {"300-819":15908,"1-61":1310,"62-299":7673}
+## programs-by-tree.mjs probe (this and the next on the machine of "broken by process")
+probe barriers-only      {"programs":900,"op without its executor":419,"flush() does not answer":412,"calls that return on main":25848,"of them throw here":652,"calls that throw an fs error on main":15000,"programs with such a call":376,"silent":197,"silent stays":88,"calls that throw on main and return here":8,"silent lost":152} by height {"300-819":506,"1-61":22,"62-299":124}
+probe calls-only         {"programs":900,"calls that return on main":25848,"of them throw here":14732,"calls that throw an fs error on main":15000,"programs with such a call":899,"silent":28,"silent lost":22,"silent, of a call that returned":28,"silent stays":13,"calls that throw on main and return here":10,"flush() does not answer":9} by height {"300-819":9503,"1-61":650,"62-299":4579}
 probe main               {"programs":900,"op without its executor":419,"flush() does not answer":416,"silent":218,"silent lost":176,"silent stays":100,"silent, of a call that returned":24} 
-probe reserve            {"programs":900,"calls that return on main":40868,"of them throw here":25540,"programs with such a call":900,"calls that throw on main and return here":6} by height {"300-819":16420,"1-61":1331,"62-299":7789}
+probe reserve            {"programs":900,"calls that return on main":25848,"of them throw here":15381,"calls that throw an fs error on main":15000,"programs with such a call":899,"calls that throw on main and return here":6} by height {"300-819":10015,"1-61":671,"62-299":4695}
 ## programs-by-tree.mjs stand
-barriers barriers-only   {"programs":720,"op without its executor":126,"flush() does not answer":126,"calls that return on main":14167,"of them throw here":1358,"programs with such a call":366,"calls that throw on main and return here":53,"silent":83,"silent lost":83,"silent stays":7} by height {"300-819":1164,"62-299":162,"1-61":32}
-barriers calls-only      {"programs":720,"calls that return on main":14167,"of them throw here":11350,"programs with such a call":660,"calls that throw on main and return here":29} by height {"300-819":9219,"62-299":1861,"1-61":270}
-barriers main            {"programs":720,"op without its executor":126,"flush() does not answer":150,"silent":108,"silent lost":107,"silent, of a call that returned":25,"silent stays":22} 
-barriers reserve         {"programs":720,"calls that return on main":14167,"of them throw here":12236,"programs with such a call":679} by height {"300-819":9974,"62-299":1972,"1-61":290}
-calls barriers-only      {"programs":720,"calls that return on main":14667,"of them throw here":0,"op without its executor":96,"flush() does not answer":96,"silent":105,"silent lost":103,"silent stays":6} 
-calls calls-only         {"programs":720,"calls that return on main":14667,"of them throw here":14667,"programs with such a call":701} by height {"300-819":11679,"62-299":2581,"1-61":407}
-calls main               {"programs":720,"op without its executor":96,"flush() does not answer":96,"silent":105,"silent lost":103,"silent stays":6} 
-calls reserve            {"programs":720,"calls that return on main":14667,"of them throw here":14667,"programs with such a call":701} by height {"300-819":11679,"62-299":2581,"1-61":407}
+barriers barriers-only   {"programs":720,"op without its executor":126,"flush() does not answer":126,"calls that return on main":13023,"of them throw here":1372,"calls that throw an fs error on main":972,"programs with such a call":366,"calls that throw on main and return here":50,"silent":80,"silent lost":80,"silent stays":5} by height {"300-819":1177,"62-299":163,"1-61":32}
+barriers calls-only      {"programs":720,"calls that return on main":13023,"of them throw here":10202,"calls that throw an fs error on main":972,"programs with such a call":616,"calls that throw on main and return here":30} by height {"300-819":8178,"62-299":1769,"1-61":255}
+barriers main            {"programs":720,"op without its executor":126,"flush() does not answer":150,"silent":105,"silent lost":104,"silent, of a call that returned":24,"silent stays":18} 
+barriers reserve         {"programs":720,"calls that return on main":13023,"of them throw here":11092,"calls that throw an fs error on main":972,"programs with such a call":644} by height {"300-819":8937,"62-299":1880,"1-61":275}
+calls barriers-only      {"programs":720,"calls that return on main":13362,"of them throw here":0,"calls that throw an fs error on main":1113,"op without its executor":97,"flush() does not answer":97,"silent":102,"silent lost":101,"silent stays":4} 
+calls calls-only         {"programs":720,"calls that return on main":13362,"of them throw here":13362,"calls that throw an fs error on main":1113,"programs with such a call":664} by height {"300-819":10510,"62-299":2471,"1-61":381}
+calls main               {"programs":720,"op without its executor":97,"flush() does not answer":97,"silent":102,"silent lost":101,"silent stays":4} 
+calls reserve            {"programs":720,"calls that return on main":13362,"of them throw here":13362,"calls that throw an fs error on main":1113,"programs with such a call":664} by height {"300-819":10510,"62-299":2471,"1-61":381}
 ## disk-programs.mjs, main -> reserve
   seed 1001 calls empty: DIFFERENT, no window op
   seed 1003 calls empty: DIFFERENT, no window op
@@ -3687,3 +3687,43 @@ main overwrite 2575 ns, chmod 213 ns, new+rm 14264 ns
 reserve overwrite 6636 ns, chmod 3358 ns, new+rm 18721 ns
 main overwrite 2696 ns, chmod 216 ns, new+rm 12969 ns
 reserve overwrite 7476 ns, chmod 4155 ns, new+rm 23356 ns
+## broken by process, main, another run on another machine (8 cores, load 20-40): the six cases of an operation, in the order they ended; the tree is compared before the follow-up
+### replica warm: broken 1904, partial 1053
+write          broken by process: 24 21 21 74 21 75 | partial: 0 0 0 0 0 0
+overwrite      broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+writerange     broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+mkdir          broken by process: 2 11 15 15 1 1 | partial: 0 0 0 0 0 0
+mkdirp         broken by process: 49 32 49 50 49 49 | partial: 0 0 0 0 0 0
+rmfile         broken by process: 3 0 17 0 0 0 | partial: 0 0 0 0 0 0
+rmtree         broken by process: 72 30 95 31 50 31 | partial: 0 0 0 0 0 0
+rmroot         broken by process: 0 0 0 0 0 0 | partial: 54 27 27 21 27 27
+renamefile     broken by process: 9 6 0 0 0 0 | partial: 0 0 0 0 0 0
+renameover     broken by process: 9 20 15 0 0 0 | partial: 0 0 0 0 0 0
+renamedir      broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+renamedirover  broken by process: 0 3 14 0 0 21 | partial: 0 0 0 0 0 0
+copyfile       broken by process: 20 77 42 20 63 20 | partial: 0 0 0 0 0 0
+cptree         broken by process: 58 32 56 24 57 20 | partial: 142 148 144 150 143 143
+writealone     broken by process: 21 74 21 21 75 21 | partial: 0 0 0 0 0 0
+mkdiralone     broken by process: 2 11 15 47 22 1 | partial: 0 0 0 0 0 0
+chmod          broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+utimes         broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+symlink        broken by process: 17 16 17 17 17 15 | partial: 0 0 0 0 0 0
+### files warm: broken 1507, partial 948
+write          broken by process: 74 21 21 21 22 74 | partial: 0 0 0 0 0 0
+overwrite      broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+writerange     broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+mkdir          broken by process: 11 1 1 1 15 15 | partial: 0 0 0 0 0 0
+mkdirp         broken by process: 49 27 42 44 49 1 | partial: 0 0 0 0 0 0
+rmfile         broken by process: 0 0 0 16 0 0 | partial: 0 0 0 0 0 0
+rmtree         broken by process: 80 31 50 31 95 31 | partial: 0 0 0 0 0 0
+rmroot         broken by process: 0 0 0 0 0 0 | partial: 39 27 19 27 27 27
+renamefile     broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+renameover     broken by process: 0 1 0 0 0 15 | partial: 0 0 0 0 0 0
+renamedir      broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+renamedirover  broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+copyfile       broken by process: 20 77 20 20 22 82 | partial: 0 0 0 0 0 0
+cptree         broken by process: 9 27 30 7 18 60 | partial: 140 107 130 142 142 121
+writealone     broken by process: 21 74 21 21 22 74 | partial: 0 0 0 0 0 0
+mkdiralone     broken by process: 1 11 14 1 1 15 | partial: 0 0 0 0 0 0
+chmod          broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
+utimes         broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0

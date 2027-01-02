@@ -1,4 +1,5 @@
 // The same programs on several trees, the first one `main`: node --no-warnings programs-by-tree.mjs <probe|stand> <tree>...
+// A flush() or a fence() that rejects has returned.
 //   probe: seeds 1..900 of stall-masks-damage.mjs; stand: the 1 440 programs of disk-programs.mjs, without and with flush(), fence(), hold() near the end.
 // Per tree, in programs: an op without its executor; the last flush() does not answer; silent: a change that an answer of flush() does not name, lost (in
 // memory, not on the disk) or stays (on the disk, not in memory). Against main: calls that return there and throw a RangeError here, by height.
@@ -67,11 +68,14 @@ const one = async (job) => {
     const M = new Map(all[0].calls.filter((c) => c.n >= 0).map((c) => [c.n, c]));
     let k = 0;
     let returned = 0;
+    let fsError = 0;
     let back = 0;
     for (const c of x.calls) {
       const m = M.get(c.n);
       if (!m) continue;
-      if (!m.threw) {
+      if (m.other) {
+        fsError++;
+      } else if (!m.threw) {
         returned++;
         if (c.threw) {
           k++;
@@ -83,6 +87,7 @@ const one = async (job) => {
     }
     add(t, 'calls that return on main', returned);
     add(t, 'of them throw here', k);
+    add(t, 'calls that throw an fs error on main', fsError);
     if (back) add(t, 'calls that throw on main and return here', back);
     if (k) add(t, 'programs with such a call');
   });

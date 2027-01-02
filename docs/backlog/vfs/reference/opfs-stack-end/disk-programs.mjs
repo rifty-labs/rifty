@@ -1,6 +1,6 @@
 // What of a random program near the end of the stack is on the disk, two checkouts side by side. The replica, code not run yet.
 // BASE=<checkout of main> TREE=<another> node disk-programs.mjs                   all: 360 seeds x 4, a process each, eight at a time, and the sums (two minutes)
-// TREE=<checkout> node --predictable disk-programs.mjs <seed> <calls|barriers> <empty|image>     one program, a line of JSON; the same bytes each time
+// TREE=<checkout> node --predictable --experimental-transform-types disk-programs.mjs <seed> <calls|barriers> <empty|image>     one program, a line of JSON; the same bytes each time
 //   calls: 60 calls (write, mkdir, rm, rename, chmod) at random heights; barriers: flush(), fence() and the end of a hold() among them, at such
 //   heights too. In 3 programs of 10 the disk refuses for a while. image: the disk holds an image already (by another copy of the code). A manual clock.
 // Then, the stack free: flush, `/later`, flush. saved: memory and disk agree on the path; lost: they do not, `named` by a failure or silent; why: which
