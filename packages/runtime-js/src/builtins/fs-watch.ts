@@ -623,7 +623,7 @@ interface PollEntry {
   listeners: PollListener[];
   /** The last stat of the file while it existed (zeros before): every call's `prev` (libuv fs-poll). */
   last: FileSnapshot;
-  /** The last call said "missing": none again until the file is back (libuv: one call per error). */
+  /** The last call said "missing": none again until the file is back (Node: again once the error's code changes). */
   missing: boolean;
   bigint: boolean;
 }
@@ -714,7 +714,8 @@ export function watchFile(
   // Missing at the first stat: Node's zeroed call comes after it, not at the first interval. Armed
   // before the poll: an interval of 0 or 1 is due as soon.
   if (!initial.exists) {
-    const first = setTimeout(() => {
+    // A same-realm child's own timer: it stays for the call, which runs as its own (`WatchPoll`).
+    const first = (sameRealmCallbacks()?.timers.setTimeout ?? setTimeout)(() => {
       if (pollers.get(target) !== entry) return;
       entry.missing = true;
       tell(initial, initial);
