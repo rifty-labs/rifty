@@ -1,0 +1,520 @@
+root pipe from-await [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-await [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-await [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-await [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-await [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-await [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-await [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-await [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-await [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-await [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-await [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-await [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-tick [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-tick [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-tick [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-tick [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-tick [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-tick [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-tick [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-tick [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-tick [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-tick [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-tick [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-tick [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-timer [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-timer [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-timer [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-timer [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-timer [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-timer [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-timer [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-timer [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-timer [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-timer [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-timer [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-timer [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-immediate [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-immediate [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-immediate [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-immediate [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-immediate [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-immediate [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-immediate [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-immediate [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-immediate [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-immediate [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-immediate [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-immediate [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-fs [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-fs [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-fs [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-fs [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-fs [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-fs [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-fs [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-fs [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-fs [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-fs [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-fs [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-fs [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-close [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-close [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-close [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-close [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-close [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root pipe from-close [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-close [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-close [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-close [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-close [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root pipe from-close [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root pipe from-close [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+
+END
+root fork from-await [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-await [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root fork from-await [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-await [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-await [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root fork from-await [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-await [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-await [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-await [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-await [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-await [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-await [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-tick [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-tick [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root fork from-tick [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-tick [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-tick [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root fork from-tick [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-tick [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-tick [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-tick [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-tick [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-tick [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-tick [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-timer [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-timer [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root fork from-timer [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-timer [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-timer [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root fork from-timer [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-timer [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-timer [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-timer [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-timer [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-timer [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-timer [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-immediate [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-immediate [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root fork from-immediate [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-immediate [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-immediate [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root fork from-immediate [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-immediate [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-immediate [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-immediate [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-immediate [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-immediate [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-immediate [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-fs [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-fs [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root fork from-fs [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-fs [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-fs [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root fork from-fs [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-fs [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-fs [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-fs [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-fs [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-fs [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-fs [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-close [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-close [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+root fork from-close [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-close [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-close [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+root fork from-close [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-close [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-close [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-close [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-close [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+root fork from-close [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+root fork from-close [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+
+END
+root execFile from-await [exit body] {"[3,\"o1\",\"e1\"]":5}
+root execFile from-await [throw body] {"[1,\"o1\",\"e1 boom\"]":5}
+root execFile from-await [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+root execFile from-await [exit tick] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-await [throw tick] {"[1,\"o1 o2\",\"e1 boom\"]":5}
+root execFile from-await [exit job] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-await [exit await] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-await [exit writecb] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-await [ends tick] {"[0,\"o1 o2\",\"e1\"]":5}
+root execFile from-await [ends body] {"[0,\"o1\",\"e1\"]":5}
+root execFile from-await [exit immediate] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-await [exit timer] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-tick [exit body] {"[3,\"o1\",\"e1\"]":5}
+root execFile from-tick [throw body] {"[1,\"o1\",\"e1 boom\"]":5}
+root execFile from-tick [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+root execFile from-tick [exit tick] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-tick [throw tick] {"[1,\"o1 o2\",\"e1 boom\"]":5}
+root execFile from-tick [exit job] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-tick [exit await] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-tick [exit writecb] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-tick [ends tick] {"[0,\"o1 o2\",\"e1\"]":5}
+root execFile from-tick [ends body] {"[0,\"o1\",\"e1\"]":5}
+root execFile from-tick [exit immediate] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-tick [exit timer] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-timer [exit body] {"[3,\"o1\",\"e1\"]":5}
+root execFile from-timer [throw body] {"[1,\"o1\",\"e1 boom\"]":5}
+root execFile from-timer [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+root execFile from-timer [exit tick] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-timer [throw tick] {"[1,\"o1 o2\",\"e1 boom\"]":5}
+root execFile from-timer [exit job] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-timer [exit await] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-timer [exit writecb] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-timer [ends tick] {"[0,\"o1 o2\",\"e1\"]":5}
+root execFile from-timer [ends body] {"[0,\"o1\",\"e1\"]":5}
+root execFile from-timer [exit immediate] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-timer [exit timer] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-immediate [exit body] {"[3,\"o1\",\"e1\"]":5}
+root execFile from-immediate [throw body] {"[1,\"o1\",\"e1 boom\"]":5}
+root execFile from-immediate [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+root execFile from-immediate [exit tick] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-immediate [throw tick] {"[1,\"o1 o2\",\"e1 boom\"]":5}
+root execFile from-immediate [exit job] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-immediate [exit await] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-immediate [exit writecb] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-immediate [ends tick] {"[0,\"o1 o2\",\"e1\"]":5}
+root execFile from-immediate [ends body] {"[0,\"o1\",\"e1\"]":5}
+root execFile from-immediate [exit immediate] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-immediate [exit timer] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-fs [exit body] {"[3,\"o1\",\"e1\"]":5}
+root execFile from-fs [throw body] {"[1,\"o1\",\"e1 boom\"]":5}
+root execFile from-fs [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+root execFile from-fs [exit tick] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-fs [throw tick] {"[1,\"o1 o2\",\"e1 boom\"]":5}
+root execFile from-fs [exit job] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-fs [exit await] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-fs [exit writecb] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-fs [ends tick] {"[0,\"o1 o2\",\"e1\"]":5}
+root execFile from-fs [ends body] {"[0,\"o1\",\"e1\"]":5}
+root execFile from-fs [exit immediate] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-fs [exit timer] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-close [exit body] {"[3,\"o1\",\"e1\"]":5}
+root execFile from-close [throw body] {"[1,\"o1\",\"e1 boom\"]":5}
+root execFile from-close [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+root execFile from-close [exit tick] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-close [throw tick] {"[1,\"o1 o2\",\"e1 boom\"]":5}
+root execFile from-close [exit job] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-close [exit await] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-close [exit writecb] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-close [ends tick] {"[0,\"o1 o2\",\"e1\"]":5}
+root execFile from-close [ends body] {"[0,\"o1\",\"e1\"]":5}
+root execFile from-close [exit immediate] {"[3,\"o1 o2\",\"e1\"]":5}
+root execFile from-close [exit timer] {"[3,\"o1 o2\",\"e1\"]":5}
+
+END
+root file from-await [exit body] {"[3,\"o1\"]":5}
+root file from-await [throw body] {"[1,\"o1\"]":5}
+root file from-await [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root file from-await [exit tick] {"[3,\"o1 o2\"]":5}
+root file from-await [throw tick] {"[1,\"o1 o2\"]":5}
+root file from-await [exit job] {"[3,\"o1 o2\"]":5}
+root file from-await [exit await] {"[3,\"o1 o2\"]":5}
+root file from-await [exit writecb] {"[3,\"o1 o2\"]":5}
+root file from-await [ends tick] {"[0,\"o1 o2\"]":5}
+root file from-await [ends body] {"[0,\"o1\"]":5}
+root file from-await [exit immediate] {"[3,\"o1 o2\"]":5}
+root file from-await [exit timer] {"[3,\"o1 o2\"]":5}
+root file from-tick [exit body] {"[3,\"o1\"]":5}
+root file from-tick [throw body] {"[1,\"o1\"]":5}
+root file from-tick [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root file from-tick [exit tick] {"[3,\"o1 o2\"]":5}
+root file from-tick [throw tick] {"[1,\"o1 o2\"]":5}
+root file from-tick [exit job] {"[3,\"o1 o2\"]":5}
+root file from-tick [exit await] {"[3,\"o1 o2\"]":5}
+root file from-tick [exit writecb] {"[3,\"o1 o2\"]":5}
+root file from-tick [ends tick] {"[0,\"o1 o2\"]":5}
+root file from-tick [ends body] {"[0,\"o1\"]":5}
+root file from-tick [exit immediate] {"[3,\"o1 o2\"]":5}
+root file from-tick [exit timer] {"[3,\"o1 o2\"]":5}
+root file from-timer [exit body] {"[3,\"o1\"]":5}
+root file from-timer [throw body] {"[1,\"o1\"]":5}
+root file from-timer [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root file from-timer [exit tick] {"[3,\"o1 o2\"]":5}
+root file from-timer [throw tick] {"[1,\"o1 o2\"]":5}
+root file from-timer [exit job] {"[3,\"o1 o2\"]":5}
+root file from-timer [exit await] {"[3,\"o1 o2\"]":5}
+root file from-timer [exit writecb] {"[3,\"o1 o2\"]":5}
+root file from-timer [ends tick] {"[0,\"o1 o2\"]":5}
+root file from-timer [ends body] {"[0,\"o1\"]":5}
+root file from-timer [exit immediate] {"[3,\"o1 o2\"]":5}
+root file from-timer [exit timer] {"[3,\"o1 o2\"]":5}
+root file from-immediate [exit body] {"[3,\"o1\"]":5}
+root file from-immediate [throw body] {"[1,\"o1\"]":5}
+root file from-immediate [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root file from-immediate [exit tick] {"[3,\"o1 o2\"]":5}
+root file from-immediate [throw tick] {"[1,\"o1 o2\"]":5}
+root file from-immediate [exit job] {"[3,\"o1 o2\"]":5}
+root file from-immediate [exit await] {"[3,\"o1 o2\"]":5}
+root file from-immediate [exit writecb] {"[3,\"o1 o2\"]":5}
+root file from-immediate [ends tick] {"[0,\"o1 o2\"]":5}
+root file from-immediate [ends body] {"[0,\"o1\"]":5}
+root file from-immediate [exit immediate] {"[3,\"o1 o2\"]":5}
+root file from-immediate [exit timer] {"[3,\"o1 o2\"]":5}
+root file from-fs [exit body] {"[3,\"o1\"]":5}
+root file from-fs [throw body] {"[1,\"o1\"]":5}
+root file from-fs [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root file from-fs [exit tick] {"[3,\"o1 o2\"]":5}
+root file from-fs [throw tick] {"[1,\"o1 o2\"]":5}
+root file from-fs [exit job] {"[3,\"o1 o2\"]":5}
+root file from-fs [exit await] {"[3,\"o1 o2\"]":5}
+root file from-fs [exit writecb] {"[3,\"o1 o2\"]":5}
+root file from-fs [ends tick] {"[0,\"o1 o2\"]":5}
+root file from-fs [ends body] {"[0,\"o1\"]":5}
+root file from-fs [exit immediate] {"[3,\"o1 o2\"]":5}
+root file from-fs [exit timer] {"[3,\"o1 o2\"]":5}
+root file from-close [exit body] {"[3,\"o1\"]":5}
+root file from-close [throw body] {"[1,\"o1\"]":5}
+root file from-close [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root file from-close [exit tick] {"[3,\"o1 o2\"]":5}
+root file from-close [throw tick] {"[1,\"o1 o2\"]":5}
+root file from-close [exit job] {"[3,\"o1 o2\"]":5}
+root file from-close [exit await] {"[3,\"o1 o2\"]":5}
+root file from-close [exit writecb] {"[3,\"o1 o2\"]":5}
+root file from-close [ends tick] {"[0,\"o1 o2\"]":5}
+root file from-close [ends body] {"[0,\"o1\"]":5}
+root file from-close [exit immediate] {"[3,\"o1 o2\"]":5}
+root file from-close [exit timer] {"[3,\"o1 o2\"]":5}
+
+END
+root stdin from-await [exit body] {"[3,\"o1\"]":5}
+root stdin from-await [throw body] {"[1,\"o1\"]":5}
+root stdin from-await [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root stdin from-await [exit tick] {"[3,\"o1 o2\"]":5}
+root stdin from-await [throw tick] {"[1,\"o1 o2\"]":5}
+root stdin from-await [exit job] {"[3,\"o1 o2\"]":5}
+root stdin from-await [exit await] {"[3,\"o1 o2\"]":5}
+root stdin from-await [exit writecb] {"[3,\"o1 o2\"]":5}
+root stdin from-await [ends tick] {"[0,\"o1 o2\"]":5}
+root stdin from-await [ends body] {"[0,\"o1\"]":5}
+root stdin from-await [exit immediate] {"[3,\"o1 o2\"]":5}
+root stdin from-await [exit timer] {"[3,\"o1 o2\"]":5}
+root stdin from-tick [exit body] {"[3,\"o1\"]":5}
+root stdin from-tick [throw body] {"[1,\"o1\"]":5}
+root stdin from-tick [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root stdin from-tick [exit tick] {"[3,\"o1 o2\"]":5}
+root stdin from-tick [throw tick] {"[1,\"o1 o2\"]":5}
+root stdin from-tick [exit job] {"[3,\"o1 o2\"]":5}
+root stdin from-tick [exit await] {"[3,\"o1 o2\"]":5}
+root stdin from-tick [exit writecb] {"[3,\"o1 o2\"]":5}
+root stdin from-tick [ends tick] {"[0,\"o1 o2\"]":5}
+root stdin from-tick [ends body] {"[0,\"o1\"]":5}
+root stdin from-tick [exit immediate] {"[3,\"o1 o2\"]":5}
+root stdin from-tick [exit timer] {"[3,\"o1 o2\"]":5}
+root stdin from-timer [exit body] {"[3,\"o1\"]":5}
+root stdin from-timer [throw body] {"[1,\"o1\"]":5}
+root stdin from-timer [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root stdin from-timer [exit tick] {"[3,\"o1 o2\"]":5}
+root stdin from-timer [throw tick] {"[1,\"o1 o2\"]":5}
+root stdin from-timer [exit job] {"[3,\"o1 o2\"]":5}
+root stdin from-timer [exit await] {"[3,\"o1 o2\"]":5}
+root stdin from-timer [exit writecb] {"[3,\"o1 o2\"]":5}
+root stdin from-timer [ends tick] {"[0,\"o1 o2\"]":5}
+root stdin from-timer [ends body] {"[0,\"o1\"]":5}
+root stdin from-timer [exit immediate] {"[3,\"o1 o2\"]":5}
+root stdin from-timer [exit timer] {"[3,\"o1 o2\"]":5}
+root stdin from-immediate [exit body] {"[3,\"o1\"]":5}
+root stdin from-immediate [throw body] {"[1,\"o1\"]":5}
+root stdin from-immediate [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root stdin from-immediate [exit tick] {"[3,\"o1 o2\"]":5}
+root stdin from-immediate [throw tick] {"[1,\"o1 o2\"]":5}
+root stdin from-immediate [exit job] {"[3,\"o1 o2\"]":5}
+root stdin from-immediate [exit await] {"[3,\"o1 o2\"]":5}
+root stdin from-immediate [exit writecb] {"[3,\"o1 o2\"]":5}
+root stdin from-immediate [ends tick] {"[0,\"o1 o2\"]":5}
+root stdin from-immediate [ends body] {"[0,\"o1\"]":5}
+root stdin from-immediate [exit immediate] {"[3,\"o1 o2\"]":5}
+root stdin from-immediate [exit timer] {"[3,\"o1 o2\"]":5}
+root stdin from-fs [exit body] {"[3,\"o1\"]":5}
+root stdin from-fs [throw body] {"[1,\"o1\"]":5}
+root stdin from-fs [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root stdin from-fs [exit tick] {"[3,\"o1 o2\"]":5}
+root stdin from-fs [throw tick] {"[1,\"o1 o2\"]":5}
+root stdin from-fs [exit job] {"[3,\"o1 o2\"]":5}
+root stdin from-fs [exit await] {"[3,\"o1 o2\"]":5}
+root stdin from-fs [exit writecb] {"[3,\"o1 o2\"]":5}
+root stdin from-fs [ends tick] {"[0,\"o1 o2\"]":5}
+root stdin from-fs [ends body] {"[0,\"o1\"]":5}
+root stdin from-fs [exit immediate] {"[3,\"o1 o2\"]":5}
+root stdin from-fs [exit timer] {"[3,\"o1 o2\"]":5}
+root stdin from-close [exit body] {"[3,\"o1\"]":5}
+root stdin from-close [throw body] {"[1,\"o1\"]":5}
+root stdin from-close [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+root stdin from-close [exit tick] {"[3,\"o1 o2\"]":5}
+root stdin from-close [throw tick] {"[1,\"o1 o2\"]":5}
+root stdin from-close [exit job] {"[3,\"o1 o2\"]":5}
+root stdin from-close [exit await] {"[3,\"o1 o2\"]":5}
+root stdin from-close [exit writecb] {"[3,\"o1 o2\"]":5}
+root stdin from-close [ends tick] {"[0,\"o1 o2\"]":5}
+root stdin from-close [ends body] {"[0,\"o1\"]":5}
+root stdin from-close [exit immediate] {"[3,\"o1 o2\"]":5}
+root stdin from-close [exit timer] {"[3,\"o1 o2\"]":5}
+
+END
+nested pipe from-top [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+nested pipe from-top [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+nested pipe from-top [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+nested pipe from-top [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested pipe from-top [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+nested pipe from-top [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested pipe from-top [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested pipe from-top [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested pipe from-top [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested pipe from-top [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+nested pipe from-top [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested pipe from-top [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested fork from-top [exit body] {"[3,\"o1\",\"e1\",\"by exit\"]":5}
+nested fork from-top [throw body] {"[1,\"o1\",\"e1 boom\",\"by exit\"]":5}
+nested fork from-top [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\",\"by exit\"]":5}
+nested fork from-top [exit tick] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested fork from-top [throw tick] {"[1,\"o1 o2\",\"e1 boom\",\"by exit\"]":5}
+nested fork from-top [exit job] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested fork from-top [exit await] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested fork from-top [exit writecb] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested fork from-top [ends tick] {"[0,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested fork from-top [ends body] {"[0,\"o1\",\"e1\",\"by exit\"]":5}
+nested fork from-top [exit immediate] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested fork from-top [exit timer] {"[3,\"o1 o2\",\"e1\",\"by exit\"]":5}
+nested execFile from-top [exit body] {"[3,\"o1\",\"e1\"]":5}
+nested execFile from-top [throw body] {"[1,\"o1\",\"e1 boom\"]":5}
+nested execFile from-top [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+nested execFile from-top [exit tick] {"[3,\"o1 o2\",\"e1\"]":5}
+nested execFile from-top [throw tick] {"[1,\"o1 o2\",\"e1 boom\"]":5}
+nested execFile from-top [exit job] {"[3,\"o1 o2\",\"e1\"]":5}
+nested execFile from-top [exit await] {"[3,\"o1 o2\",\"e1\"]":5}
+nested execFile from-top [exit writecb] {"[3,\"o1 o2\",\"e1\"]":5}
+nested execFile from-top [ends tick] {"[0,\"o1 o2\",\"e1\"]":5}
+nested execFile from-top [ends body] {"[0,\"o1\",\"e1\"]":5}
+nested execFile from-top [exit immediate] {"[3,\"o1 o2\",\"e1\"]":5}
+nested execFile from-top [exit timer] {"[3,\"o1 o2\",\"e1\"]":5}
+nested file from-top [exit body] {"[3,\"o1\"]":5}
+nested file from-top [throw body] {"[1,\"o1\"]":5}
+nested file from-top [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+nested file from-top [exit tick] {"[3,\"o1 o2\"]":5}
+nested file from-top [throw tick] {"[1,\"o1 o2\"]":5}
+nested file from-top [exit job] {"[3,\"o1 o2\"]":5}
+nested file from-top [exit await] {"[3,\"o1 o2\"]":5}
+nested file from-top [exit writecb] {"[3,\"o1 o2\"]":5}
+nested file from-top [ends tick] {"[0,\"o1 o2\"]":5}
+nested file from-top [ends body] {"[0,\"o1\"]":5}
+nested file from-top [exit immediate] {"[3,\"o1 o2\"]":5}
+nested file from-top [exit timer] {"[3,\"o1 o2\"]":5}
+nested stdin from-top [exit body] {"[3,\"o1\"]":5}
+nested stdin from-top [throw body] {"[1,\"o1\"]":5}
+nested stdin from-top [SIGKILL body] {"[\"SIGKILL\",\"o1\"]":5}
+nested stdin from-top [exit tick] {"[3,\"o1 o2\"]":5}
+nested stdin from-top [throw tick] {"[1,\"o1 o2\"]":5}
+nested stdin from-top [exit job] {"[3,\"o1 o2\"]":5}
+nested stdin from-top [exit await] {"[3,\"o1 o2\"]":5}
+nested stdin from-top [exit writecb] {"[3,\"o1 o2\"]":5}
+nested stdin from-top [ends tick] {"[0,\"o1 o2\"]":5}
+nested stdin from-top [ends body] {"[0,\"o1\"]":5}
+nested stdin from-top [exit immediate] {"[3,\"o1 o2\"]":5}
+nested stdin from-top [exit timer] {"[3,\"o1 o2\"]":5}
+
+END
+nested inherit from-top [exit body] {"[\"3\",\"o1\",\"e1\"]":5}
+nested inherit from-top [throw body] {"[\"1\",\"o1\",\"e1 boom\"]":5}
+nested inherit from-top [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+nested inherit from-top [exit tick] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-top [throw tick] {"[\"1\",\"o1 o2\",\"e1 boom\"]":5}
+nested inherit from-top [exit job] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-top [exit await] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-top [exit writecb] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-top [ends tick] {"[\"0\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-top [ends body] {"[\"0\",\"o1\",\"e1\"]":5}
+nested inherit from-top [exit immediate] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-top [exit timer] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-await [exit body] {"[\"3\",\"o1\",\"e1\"]":5}
+nested inherit from-await [throw body] {"[\"1\",\"o1\",\"e1 boom\"]":5}
+nested inherit from-await [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+nested inherit from-await [exit tick] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-await [throw tick] {"[\"1\",\"o1 o2\",\"e1 boom\"]":5}
+nested inherit from-await [exit job] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-await [exit await] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-await [exit writecb] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-await [ends tick] {"[\"0\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-await [ends body] {"[\"0\",\"o1\",\"e1\"]":5}
+nested inherit from-await [exit immediate] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-await [exit timer] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-tick [exit body] {"[\"3\",\"o1\",\"e1\"]":5}
+nested inherit from-tick [throw body] {"[\"1\",\"o1\",\"e1 boom\"]":5}
+nested inherit from-tick [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+nested inherit from-tick [exit tick] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-tick [throw tick] {"[\"1\",\"o1 o2\",\"e1 boom\"]":5}
+nested inherit from-tick [exit job] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-tick [exit await] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-tick [exit writecb] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-tick [ends tick] {"[\"0\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-tick [ends body] {"[\"0\",\"o1\",\"e1\"]":5}
+nested inherit from-tick [exit immediate] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-tick [exit timer] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-timer [exit body] {"[\"3\",\"o1\",\"e1\"]":5}
+nested inherit from-timer [throw body] {"[\"1\",\"o1\",\"e1 boom\"]":5}
+nested inherit from-timer [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+nested inherit from-timer [exit tick] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-timer [throw tick] {"[\"1\",\"o1 o2\",\"e1 boom\"]":5}
+nested inherit from-timer [exit job] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-timer [exit await] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-timer [exit writecb] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-timer [ends tick] {"[\"0\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-timer [ends body] {"[\"0\",\"o1\",\"e1\"]":5}
+nested inherit from-timer [exit immediate] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-timer [exit timer] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+
+END
+nested inherit from-immediate [exit body] {"[\"3\",\"o1\",\"e1\"]":5}
+nested inherit from-immediate [throw body] {"[\"1\",\"o1\",\"e1 boom\"]":5}
+nested inherit from-immediate [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+nested inherit from-immediate [exit tick] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-immediate [throw tick] {"[\"1\",\"o1 o2\",\"e1 boom\"]":5}
+nested inherit from-immediate [exit job] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-immediate [exit await] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-immediate [exit writecb] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-immediate [ends tick] {"[\"0\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-immediate [ends body] {"[\"0\",\"o1\",\"e1\"]":5}
+nested inherit from-immediate [exit immediate] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-immediate [exit timer] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-fs [exit body] {"[\"3\",\"o1\",\"e1\"]":5}
+nested inherit from-fs [throw body] {"[\"1\",\"o1\",\"e1 boom\"]":5}
+nested inherit from-fs [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+nested inherit from-fs [exit tick] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-fs [throw tick] {"[\"1\",\"o1 o2\",\"e1 boom\"]":5}
+nested inherit from-fs [exit job] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-fs [exit await] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-fs [exit writecb] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-fs [ends tick] {"[\"0\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-fs [ends body] {"[\"0\",\"o1\",\"e1\"]":5}
+nested inherit from-fs [exit immediate] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-fs [exit timer] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-close [exit body] {"[\"3\",\"o1\",\"e1\"]":5}
+nested inherit from-close [throw body] {"[\"1\",\"o1\",\"e1 boom\"]":5}
+nested inherit from-close [SIGKILL body] {"[\"SIGKILL\",\"o1\",\"e1\"]":5}
+nested inherit from-close [exit tick] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-close [throw tick] {"[\"1\",\"o1 o2\",\"e1 boom\"]":5}
+nested inherit from-close [exit job] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-close [exit await] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-close [exit writecb] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-close [ends tick] {"[\"0\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-close [ends body] {"[\"0\",\"o1\",\"e1\"]":5}
+nested inherit from-close [exit immediate] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+nested inherit from-close [exit timer] {"[\"3\",\"o1 o2\",\"e1\"]":5}
+
+END
