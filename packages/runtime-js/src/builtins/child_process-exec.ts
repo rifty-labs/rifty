@@ -119,7 +119,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   };
   const writeStdout = writer('stdout');
   const writeStderr = writer('stderr');
-  const end = (name: 'stdout' | 'stderr') => (a.piped[name] ? a.parent.deliverOutput : a.parent.deliverInline);
+  const end = (name: 'stdout' | 'stderr') =>
+    a.piped[name] ? a.parent.deliverOutput : a.parent.deliverInline;
   const closeStreams = (): void => {
     if (streamsClosed) return;
     streamsClosed = true;

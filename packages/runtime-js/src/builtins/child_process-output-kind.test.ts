@@ -8,7 +8,8 @@ import fs from './fs.ts';
 // What each way to give a child its output is called: only 'pipe' takes B44's delivery (`spawnViaSameRealm`), any
 // other kind `main`'s. A kind without a row here is red; so is one the browser sweep does not ask
 // (`tests/browser-unit/same-realm-non-pipe-output.spec.ts`).
-const sink = () => new Writable({ write: (_chunk: unknown, _encoding: unknown, done: () => void) => done() });
+const sink = () =>
+  new Writable({ write: (_chunk: unknown, _encoding: unknown, done: () => void) => done() });
 const parent = { stdout: sink(), stderr: sink() };
 
 it('names every way to give a child its output', async () => {
