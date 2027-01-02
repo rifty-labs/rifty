@@ -1,0 +1,1 @@
+- `fs.readvSync`, `fs.readv` and `FileHandle.readv` copy one read directly into the supplied views. Short reads and EOF no longer allocate a temporary buffer as large as all the views combined.
