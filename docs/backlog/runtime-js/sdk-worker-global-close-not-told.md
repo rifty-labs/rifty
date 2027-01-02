@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "`globalThis.close()` ends the SDK Worker without a toolchain and the host is not told"
 created: 2027-01-02
-why: A program that calls it leaves the embedder's next `runtime.eval`, and sometimes the calling one, without an answer for ever
+why: A program that calls it leaves the embedder's next `runtime.eval`, and sometimes the calling one, without an answer
 sources: [docs/public/compat/process.md, docs/backlog/runtime-js/reference/sdk-worker-async-error-has-no-owner/main-and-node.json]
 code: [packages/runtime-js/src/runtime-worker.ts, packages/runtime-js/src/worker-entry.ts]
 ---

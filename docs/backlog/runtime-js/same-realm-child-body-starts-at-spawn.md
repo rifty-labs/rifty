@@ -4,7 +4,7 @@ status: draft
 title: The body of a same-realm child runs at `spawn`, ahead of its parent's ticks and promise jobs
 created: 2027-01-02
 why: a parent that ends its child at once still gets the child's effects and files, where Node has not started the program
-sources: [docs/backlog/runtime-js/child-lifecycle-gaps.md, "closed PR #2309 (the runs)"]
+sources: [docs/backlog/runtime-js/child-lifecycle-gaps.md, "closed PR #2349 (the runs)"]
 code: [packages/kernel/src/process-manager.ts, packages/runtime-js/src/builtins/child_process-exec.ts]
 ---
 

@@ -85,4 +85,4 @@ To 5: the same where the script looks for `../plain/ready`, which another packag
 
 ## Reproduction
 
-The packages above, both sides, as chains (not on `main`): PR #2345, closed, at e1e385e020, `tests/no-coi/no-coi-optional-script-gap-chains.spec.ts`.
+Not on `main`: PR #2345, closed, at e1e385e020, `tests/no-coi/no-coi-optional-script-gap-chains.spec.ts` has 1, 2, 3 and 5 as chains, both sides, `no-coi-gap-replaced-built-ins.spec.ts` has 4.

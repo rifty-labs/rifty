@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: In the SDK Worker without a toolchain an asynchronous error or exit has no process to go to
 created: 2027-01-02
-why: A program's `process.exit(n)` in a tick or an fs callback does nothing; a late throw or exit crashes the whole `runtime.eval` Worker; an unhandled rejection is in neither the answer nor stdout nor stderr; a same-realm child's do the same to its parent
+why: A program's `process.exit(n)` in a tick or an fs callback does nothing; a late throw, or an exit in `queueMicrotask`, `setTimeout` or `setImmediate`, crashes the whole `runtime.eval` Worker, and so does a same-realm child's in `queueMicrotask`; an unhandled rejection is in neither the answer nor stdout nor stderr
 sources: [docs/public/compat/process.md, docs/backlog/runtime-js/reference/sdk-worker-async-error-has-no-owner/main-and-node.json, "closed PR #2351 (the runs)"]
 code: [packages/runtime-js/src/runtime-worker.ts, packages/runtime-js/src/worker-entry.ts, packages/runtime-js/src/builtins/child_process.ts]
 ---

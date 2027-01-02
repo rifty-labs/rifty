@@ -36,7 +36,7 @@ In-process, Node 24.16.0 vs PR #1046 (2026-12-23), signals to a same-realm child
 - `process.on('SIGKILL', …)` in the child is accepted. Node throws `uv_signal_start EINVAL`.
 
 Chromium, SDK without `toolchain`, main `6fbe4324a0`, 3 of 3 runs, 2027-01-01: a child whose body calls `process.stdin.read()` and then listens to
-`'data'`, given `child.stdin.end(Buffer.alloc(300000))` at once, never ends (Node: reads all, 20 of 20). By reading: the rest of a write over the
+`'data'`, given `child.stdin.end(Buffer.alloc(300000))` at once, does not end (Node: reads all, 20 of 20). By reading: the rest of a write over the
 pipe's capacity waits for a turn of the parent's (`child_process-same-realm-stdin.ts` `#pump`), and nothing wakes the child's read after it.
 
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803
