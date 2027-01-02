@@ -8,7 +8,7 @@ import {
   porcelainStatusLines,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
-import type { Vfs } from '@riftydev/vfs';
+import { type Vfs, VfsError } from '@riftydev/vfs';
 import { assertProjectPath, toOwnerProjectPath } from '../project-file-boundary.ts';
 import { inspectPlaygroundScmSnapshot } from './playground-session-tools-transport.ts';
 
@@ -62,8 +62,8 @@ export interface PlaygroundScmAuthority {
   readonly vfs: Vfs;
   readonly git: ReturnType<typeof makeGit>;
   readonly commitIdentity: () => Promise<GitIdentity>;
-  /** The owner settles an applied mutation even if its derived read fails. */
-  readonly onMutationRefreshFailure?: (error: unknown) => void;
+  /** The owner opens a project and settles an applied mutation even if the derived read fails. */
+  readonly onRefreshFailure?: (error: unknown) => void;
 }
 
 /** Select exact Git/VFS blobs from the public status code and semantic area. */
@@ -202,8 +202,8 @@ export async function createPlaygroundScmAdapter(
     try {
       await refresh();
     } catch (error) {
-      if (!authority.onMutationRefreshFailure) throw error;
-      authority.onMutationRefreshFailure(error);
+      if (!authority.onRefreshFailure) throw error;
+      authority.onRefreshFailure(error);
     }
   };
 
@@ -267,7 +267,15 @@ export async function createPlaygroundScmAdapter(
     }
   };
 
-  current = await readSnapshot();
+  try {
+    current = await readSnapshot();
+  } catch (error) {
+    // Git refusing the repository leaves the project open: its terminal repairs the file.
+    // A failing disk (ADR-0357: the exact VfsError) still fails the open.
+    if (!authority.onRefreshFailure || error instanceof VfsError) throw error;
+    current = inspectPlaygroundScmSnapshot({ history: [], changes: [] });
+    authority.onRefreshFailure(error);
+  }
 
   const scm: PlaygroundScm = {
     snapshot() {
