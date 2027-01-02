@@ -583,7 +583,7 @@ describe('[fault: torn-state] a starter commit that ended at any write', () => {
     await vfs.mkdir(ROOT, { recursive: true });
     await vfs.writeFile(`${ROOT}/a`, 'a\n');
     const oid = String(await ensureStarterInitialCommit(fsSync, ROOT));
-    fsSync.rmSync(`${ROOT}/.git/refs/heads/main`);
+    fsSync.rmSync(`${ROOT}/.git/refs/heads/main`, {});
     const object = `${ROOT}/.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`;
     const failing = new Proxy(fsSync, {
       get(target, prop, receiver) {

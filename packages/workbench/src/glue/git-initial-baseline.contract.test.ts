@@ -7,8 +7,8 @@
  */
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { Shell } from '@riftydev/shell';
-import { type FsSync, type Vfs, dirname } from '@riftydev/vfs';
-import { createMemoryFs } from '@riftydev/vfs/internal';
+import { type FsSync, type Vfs, asyncVfs, dirname, syncMirror } from '@riftydev/vfs';
+import { createMemoryFs, installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { ensureStarterInitialCommit } from './git-initial-baseline.ts';
 
@@ -82,6 +82,21 @@ const separate = (fs: Fs, git: string) => {
   fs.renameSync(git, `${dirname(git)}/repository`);
   put(fs, git, `gitdir: ${dirname(git)}/repository\n`);
 };
+const link = (fs: Fs, path: string, target: string) => {
+  rm(fs, path);
+  fs.symlinkSync(target, path);
+};
+/** {@link snapshot} where a link is its target's name. */
+const entries = (fs: Fs, dir: string): string[] =>
+  fs.readdirSync(dir).flatMap(({ name }) => {
+    const path = `${dir}/${name}`;
+    const stat = fs.lstatSync(path);
+    if (stat.isDirectory) return [path, ...entries(fs, path)];
+    const held = stat.isSymbolicLink
+      ? fs.readlinkSync(path)
+      : Buffer.from(fs.readFileBytesSync(path)).toString('base64');
+    return [`${path} ${held}`];
+  });
 const MISSING = 'a'.repeat(40);
 const packed = (tip: string) =>
   `# pack-refs with: peeled fully-peeled sorted \n${tip} refs/heads/main\n`;
@@ -251,6 +266,49 @@ describe('the starter commit leaves a repository with commits of the user as it 
     const before = snapshot(fsSync, `${root}/.git`);
     await expect(ensureStarterInitialCommit(fsSync, root)).resolves.toBeNull();
     expect(snapshot(fsSync, `${root}/.git`)).toEqual(before);
+  });
+
+  // The realm's tree, which follows links as the owner's does.
+  it.each<readonly [string, (fs: Fs, git: string) => void]>([
+    ['HEAD a link to nothing', (fs, g) => link(fs, `${g}/HEAD`, 'nope')],
+    ['HEAD a link to itself', (fs, g) => link(fs, `${g}/HEAD`, 'HEAD')],
+    [
+      'HEAD a link to itself, ref removed',
+      (fs, g) => {
+        rm(fs, `${g}/refs/heads/main`);
+        link(fs, `${g}/HEAD`, 'HEAD');
+      },
+    ],
+    ['.git a link to itself', (fs, g) => link(fs, g, '.git')],
+    ['branch ref a link to nothing', (fs, g) => link(fs, `${g}/refs/heads/main`, 'nope')],
+    [
+      'ref removed, objects a file',
+      (fs, g) => {
+        rm(fs, `${g}/refs/heads/main`);
+        put(fs, `${g}/objects`, 'x');
+      },
+    ],
+    [
+      'HEAD a link to nothing, ref removed',
+      (fs, g) => {
+        rm(fs, `${g}/refs/heads/main`);
+        link(fs, `${g}/HEAD`, 'nope');
+      },
+    ],
+  ])('only the starter commit, %s: no commit, .git unchanged', async (_state, spoil) => {
+    installMemoryFs();
+    try {
+      const fsSync = syncMirror();
+      const root = '/linked';
+      await seed(asyncVfs() as Vfs, root);
+      await ensureStarterInitialCommit(fsSync, root);
+      spoil(fsSync, `${root}/.git`);
+      const before = entries(fsSync, root);
+      await expect(ensureStarterInitialCommit(fsSync, root)).resolves.toBeNull();
+      expect(entries(fsSync, root)).toEqual(before);
+    } finally {
+      resetSyncMirror();
+    }
   });
 
   it('an open of a repository with history lists no object', async () => {
