@@ -11,7 +11,10 @@ import type { ParityCase } from '../../src/types.ts';
  * Node's first stat of the file is its base, taken before the zeroed call of a missing file watched
  * after it (a 300 ms wait let a loaded Node take it after the remove: `0>0 0`), and no poll's stat
  * meets an async form's unlink on another thread (the file at nlink 0: `1>1 0` before `1>0 0`).
- * `rmSync` unlinks on the main thread: a poll would have to start between those two stats' answers.
+ * `rmSync` unlinks on the main thread, a poll's stat may already be in the pool: no arming removes that
+ * race. Node v24.16.0, 40 at once: 1 of 2000 runs under CPUQuota=30%, 0 of 2000 under 15% (the async
+ * forms: 0 and 0). Node's line alone, `rmSync` alone, is read without it (`nodeDeclared`).
+ * The 300 ms let rifty's `fs.watch` poll find nothing once before the remove; no answer waits on them.
  * The watchers close 800 ms after the remove, not before `watchFile` reports the file gone (a loaded
  * Node ran the timer first: no file event); a product that never reports it reds by timeout.
  */
@@ -41,14 +44,13 @@ export default {
         const parent = fs.watch('p', (e, f) => seen.parent.add(e + ':' + f));
         const tree = fs.watch('p/x', (e, f) => f !== 'x' && seen.tree.add(e + ':' + f));
         tree.on('error', (e) => seen.tree.add('error:' + e.code));
+        await sleep(300);
         let gone;
         const removed = new Promise((resolve) => (gone = resolve));
         fs.watchFile('p/x/a', { interval: 50 }, (cur, prev) => {
           seen.file.push(prev.size + '>' + cur.size + ' ' + cur.nlink);
           if (cur.mtimeMs === 0) gone();
         });
-        // Node read it at its first pool job. Left set, it is the runner's own and every later case's.
-        delete process.env.UV_THREADPOOL_SIZE;
         await new Promise((resolve) => fs.watchFile('p/missing', { interval: 50 }, resolve));
         fs.unwatchFile('p/missing');
         await remove('p/x');
@@ -61,4 +63,6 @@ export default {
       }
     })();
   `,
+  // Node's race (above), never rifty's: another form's `1>1 0`, or one not followed by `1>0 0`, reds.
+  nodeDeclared: (stdout) => stdout.replace(/^(rmSync .* \| )1>1 0,(?=1>0 0 \| )/m, '$1'),
 } satisfies ParityCase;
