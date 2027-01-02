@@ -27,7 +27,8 @@ push git does not:
 | `spawn('git', ['commit'])`: INT to its pid, the same hook; INT to its group, a bash hook with an INT trap of its own | git dies, no commit | the hook has git's process: its program or its trap takes the signal, **the commit is made** |
 | a bash pre-commit that does `kill $$`, git in a `sh -c` | the hook dies, no commit | `No such process`, it goes on: **the commit is made** |
 
-A bash hook whose `exec` is not its own (`sh -c 'exec node h.cjs'`) reads as live. Under `spawn('git', …)` `runHook` drops
+A bash hook whose `exec` is not its own (`sh -c 'exec node h.cjs'`) reads as live for INT to the
+`sh`'s pid. Under `spawn('git', …)` `runHook` drops
 `replaces` from git's context but keeps `process.replace`: so the hook's bash takes git's process; its `kill $$` ends git
 (live: git exits 1; no commit in either).
 
@@ -54,7 +55,7 @@ Review of PR #2331: five rounds, five blockers. The code of the last: branch `t3
    in a post-commit → `st=143` (0); INT to `$$` from a child of a hook that traps or ignores it → no commit (commit).
 
 What held in the third: no git in the line = main (444 lines about pids, 384 others, 361 of them
-signalled, 156 about pids under COI); git with no signal = main (72); of the table above the first three lines, and INT to a
+signalled, 156 about pids under COI); git with no signal, its hook sending none to its own `$$`, = main (72); of the table above the first three lines, and INT to a
 spawned git's pid. Not its INT to the group under a hook's own trap: that bash listens in git's process (`runShellProcess`).
 
 ## Next attempt
