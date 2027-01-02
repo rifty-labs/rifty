@@ -36,6 +36,22 @@ failed: ADR-0636 §Alternatives).
 `node:test` does without: the one test that runs has the error, of several none (compat test.md, rows
 `node-test-held-*`).
 
+Of several, with a handle open until `after`, such a test that does not end hangs the run, no line of report in 6 s; Node v24.16.0
+fails it, runs `after`, exit 1. The same with `it('loses a rejection', async () => { new Promise((_, reject) => setTimeout(reject, 10,
+new Error('lost'))); await new Promise(() => {}); })`. Ends, exit 1: no `setInterval`, `concurrency: 1`, an `async` function's own
+rejection. Parity runner, kind `child-worker`, `main` 3bf532dad0, 3 runs each, 2027-01-02:
+
+```js
+const { describe, it, before, after } = require('node:test');
+describe('suite', { concurrency: 2 }, () => {
+  let handle;
+  before(() => { handle = setInterval(() => {}, 1000); });
+  after(() => { clearInterval(handle); console.log('AFTER RAN'); });
+  it('loses a rejection', (t, done) => { const { reject } = Promise.withResolvers(); setTimeout(() => reject(new Error('lost')), 10); });
+  it('sibling', async () => { await new Promise((r) => setTimeout(r, 60)); });
+});
+```
+
 ## Rejected
 
 A rewrite in the loader, 2026-12-28: `ª.m(new Promise(ª.h(Promise, X)))` for `new Promise(X)` and tsc's

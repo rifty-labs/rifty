@@ -28,11 +28,14 @@ Still not Node's:
 - A terminal while an import, a fetch or a request is open: status n and the files, as Node,
   since 2026-12-24; the realm is replaced after the command, and a second `node` in the same line
   throws `no-coi.nodeAfterLiveExit`.
+  A network `git` there sends no request and ends 128, `this process died of a signal`:
+  `node release.cjs && git ls-remote https://git.example/r.git`, `release.cjs` leaves a `fetch` or an `https.get` open and calls
+  `process.exit(0)` in a timer; after a program with nothing open the refs, 0 (`runNoCoiProjectCommand` run in Node, host `fetch`
+  a stand-in, `main` 3bf532dad0, 3 runs each, 2027-01-02).
 
 A declared gap that ends a program (`no-coi-project-command.ts` `cutLineAtGap`; 2026-12-29, #2010 review):
 
-- In an install script of an optional package it undoes the whole `npm install`: no `node_modules`, no lock (npm drops
-  that package and keeps the rest). The command says `failed`; the next install starts clean.
+- In a package's install script: `npm-client/optional-script-gap-undoes-install`.
 - By reading, no trigger known: a throw of `activationSnapshot` after the command (memory, a huge project) answers with
   an error but neither replaces nor frees the Worker, so later operations are refused as busy. Every retired command.
 
