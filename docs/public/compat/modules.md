@@ -184,7 +184,7 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
   `structuredClone(f)`). ⚠️ `toString()` of such a function resets `RegExp.$1` and `RegExp.lastMatch`, as an async
   one's does. ❌ Silently: a source's own `ªmport` before `(`
   or a comment, and its own `ªunction`, in code, a string or a comment, read as `import` and `Function` in a
-  function's text (`const ªmport = f; ªmport(1)` shows `import(1)`; parity `modules/function-source-text`, rows
+  function's text (`const ªmport = f; ªmport(1)` shows `import(1)`, the string `'\\nªunction'` shows `'\\nFunction'`; parity `modules/function-source-text`, rows
   `words`). ❌ Silently: that text run by an indirect `eval` (`(0, eval)('(' + f + ')')()`) or by
   `vm.runInThisContext` / `vm.Script#runInThisContext` gets the browser's own `import()`: a program that waits on
   nothing else ends with code 0 and no output (Node: `(0, eval)` loads the module, `vm` rejects with
