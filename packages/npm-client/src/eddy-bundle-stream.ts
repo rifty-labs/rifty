@@ -99,18 +99,24 @@ export async function* streamTarEntries(
   function take(n: number): Uint8Array {
     const out = new Uint8Array(n);
     let filled = 0;
+    let consumed = 0;
     while (filled < n) {
-      const head = pending[0] as Uint8Array;
+      const head = pending[consumed] as Uint8Array;
       const need = n - filled;
       if (head.length <= need) {
         out.set(head, filled);
         filled += head.length;
-        pending.shift();
+        consumed++;
       } else {
         out.set(head.subarray(0, need), filled);
-        pending[0] = head.subarray(need);
+        pending[consumed] = head.subarray(need);
         filled = n;
       }
+    }
+    // Compact once per take: shifting each fragment makes large members quadratic.
+    if (consumed > 0) {
+      pending.copyWithin(0, consumed);
+      pending.length -= consumed;
     }
     available -= n;
     return out;
