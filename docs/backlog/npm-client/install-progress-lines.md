@@ -24,12 +24,13 @@ tiers, not a browser). `main.txt`.
   wants a key: npm sends it, rifty does not" (review of #2284, not rerun here).
 - 16 dependencies, every other with 2000 files more (more than the 8 tarballs fetched at once), 30 installs from nothing
   per tier: one order in 28 of 30 with COI, the other 2 in 2 other orders; one in 26 of 30 without COI, the other 4 in
-  4 other orders. The counts change from run to run.
+  4 other orders. The counts change from run to run: another run that day, 25 of 30 and
+  17 of 30 (`main.2.txt`).
 
-Why, read in the code: `onPackage` fires when `fetchAndUnpackToCache` settles (`createDownloads`, `install-packages.ts`),
+Why, read in the code: `onPackage` fires when `fetchAndUnpackToCache` resolves (`createDownloads`, `install-packages.ts`),
 in the order the downloads end, before the tree is written; the shell command prints each as `npm: + …`.
 
-Dedup: no item or trap names these lines; the carrier of `../playground/react-vite-starter.md` reads them.
+Dedup: the carrier of `../playground/react-vite-starter.md` reads these lines.
 
 ## Next
 

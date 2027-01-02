@@ -44,6 +44,9 @@ code: [packages/workbench/src/workers/npm-install-route.ts, packages/workbench/s
     directory (`../nowhere`) and takes one into the directory itself (`../d/none.js`) away at the first
     (`reference/directory-command-place/`, `main` a2e57ba5bf). The command was of another package or directory, which
     leaves or whose next version has no such command, no script: npm takes its link away, rifty leaves it.
+  - A file of the user's at the command, the directory has the command's file and a `postinstall` that exits 3, first
+    install (the same `main.txt`): npm `exit 3, .bin/a ../d/cli.js, node_modules: d`; rifty's `npm` shell command in Node
+    `exit 3, .bin/a mine, node_modules: empty`.
 
 ## Next
 

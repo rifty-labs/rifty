@@ -13,7 +13,7 @@ code: [packages/workbench/src/glue/npm-registries.ts]
 Review of #2284 (D14), the row "an alias: its tarball is not of the scope" of
 `tests/integration/npm-registry-settings.parity.test.ts`; the row compares exit codes and files, not the text.
 
-`pnpm exec tsx docs/backlog/npm-client/reference/install-progress-lines/probe.mts`, `main` a2e57ba5bf, 2027-01-02, Node
+`pnpm exec tsx docs/backlog/npm-client/reference/install-progress-lines/probe.mts 30`, `main` a2e57ba5bf, 2027-01-02, Node
 v24.16.0, npm 11.21.3; rifty's `npm` shell command in Node (`npm-beside-rifty.ts`, COI and no-COI tiers the same, not a
 browser). `main.txt`, rows `3`. A registry of its own for `@acme`, every request without its key answered 401; the key in
 `.npmrc` is for `<own>/npm/`; the lock has the tarball at `<own>/old/…`. `npm ci` (`no key` in npm's line is the body of

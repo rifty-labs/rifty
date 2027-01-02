@@ -1,0 +1,6 @@
+npm | install 1 | exit 0 | added 2 packages in 181ms
+npm | install 2 | exit 0 | removed 1 package in 103ms
+coi | install 1 | exit 0 | npm: installing all from package.json… / npm: + owner@1.0.0 / npm: + leaf@1.1.0 / npm: installed 2 package(s) in 69ms
+coi | install 2 | exit 0 | npm: installing all from package.json… / npm: + leaf@1.1.0 (cached) / npm: + owner@1.0.0 (cached) / npm: installed 2 package(s) in 7ms
+no-coi | install 1 | exit 0 | npm: installing all from package.json… / npm: + owner@1.0.0 / npm: + leaf@1.1.0 / npm: installed 2 package(s) in 11ms
+no-coi | install 2 | exit 0 | npm: installing all from package.json… / npm: + owner@1.0.0 (cached) / npm: + leaf@1.1.0 (cached) / npm: installed 2 package(s) in 5ms
