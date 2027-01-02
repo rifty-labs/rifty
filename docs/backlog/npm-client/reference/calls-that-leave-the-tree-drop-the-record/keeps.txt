@@ -1,0 +1,125 @@
+head 2fcb17cd82 (the product of PR t3/open-keeps-existing-tree), 2027-01-02, Node v24.16.0, Linux x64, npm 11.21.3, Chromium of Playwright 1.60
+
+# open.spec.ts
+true | exit 0 | the edit there, mine.txt there, the record there | opened: the edit there, mine.txt there, the record there, healthy
+mkdir -p node_modules | exit 0 | the edit there, mine.txt there, the record absent | opened: the edit there, mine.txt there, the record absent, healthy
+touch node_modules | exit 0 | the edit there, mine.txt there, the record absent | opened: the edit there, mine.txt there, the record absent, healthy
+node -e "fs.utimesSync('node_modules', 1, 1)" | exit 0 | the edit there, mine.txt there, the record absent | opened: the edit there, mine.txt there, the record absent, healthy
+node -e "fs.mkdirSync('e'); try { fs.renameSync('e', 'node_modules') } catch (e) { console.log(e.code) }" | exit 0 ENOTEMPTY | the edit there, mine.txt there, the record absent | opened: the edit there, mine.txt there, the record absent, healthy
+mkdir -p /home/project | exit 0 | the edit there, mine.txt there, the record absent | opened: the edit there, mine.txt there, the record absent, healthy
+node -e "fs.mkdirSync('node_modules', { recursive: true })" | exit 0 | the edit there, mine.txt there, the record absent | opened: the edit there, mine.txt there, the record absent, healthy
+node -e "fs.mkdirSync('/home/project', { recursive: true })" | exit 0 | the edit there, mine.txt there, the record there | opened: the edit there, mine.txt there, the record there, healthy
+node -e "fs.mkdirSync('e'); fs.cpSync('e', 'node_modules', { recursive: true })" | exit 0 | the edit there, mine.txt there, the record absent | opened: the edit there, mine.txt there, the record absent, healthy
+
+# npm-cut.spec.ts
+## node: fs.mkdirSync('/home/project', { recursive: true })
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## terminal: mkdir -p /home/project
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## node: fs.mkdirSync('node_modules', { recursive: true })
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install, nothing to do
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0, up to date in 410ms
+after: the record trusted, package-lock.json 82dfdbf, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 82dfdbf, node_modules: .package-lock.json top vite, top: top 1
+## npm install --no-save top@2.0.0
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0, changed 1 package in 437ms
+after: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+opened: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+## npm install top@2.0.0, ended after its mkdir of the project
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install top@2.0.0, ended after its mkdir of node_modules
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install top@2.0.0, ended after it moved top aside
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd vite, top: MODULE_NOT_FOUND
+opened: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd vite, top: MODULE_NOT_FOUND
+## npm install top@2.0.0, ended after it made the directory of the new top
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd top vite, top: MODULE_NOT_FOUND
+opened: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd top vite, top: MODULE_NOT_FOUND
+## npm install top@2.0.0, ended after it wrote package.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+opened: the record pending, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+## npm install top@2.0.0, ended after it wrote package-lock.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 12853d5, node_modules: .package-lock.json top vite, top: top 2
+opened: the record pending, package-lock.json 12853d5, node_modules: .package-lock.json top vite, top: top 2
+## npm install top@2.0.0, ended after it wrote node_modules/.package-lock.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 12853d5, node_modules: .package-lock.json top vite, top: top 2
+opened: the record pending, package-lock.json 12853d5, node_modules: .package-lock.json top vite, top: top 2
+
+# then-npm-install.spec.ts (PROBE_ONLY=0,1,2,3,5,10,11,12 PROBE_THEN='npm install')
+variant head, then npm install
+## control: nothing
+first open (348 ms): healthy
+marked: {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+true -> exit 0: {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+opened again (17 ms): {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16} | health healthy | vite build: exit 0 "✓ built in 475ms"
+npm install -> exit 0 "npm: installed 12 package(s) in 188ms": {"edit":false,"mine":true,"record":"trusted","npmRecord":true,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":17}
+## record removed
+first open (337 ms): healthy
+marked: {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+rm node_modules/.rifty-install-stamp.json -> exit 0: {"edit":true,"mine":true,"record":"absent","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":15}
+opened again (12 ms): {"edit":true,"mine":true,"record":"absent","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":15} | health healthy | vite build: exit 0 "✓ built in 476ms"
+npm install -> exit 0 "npm: installed 12 package(s) in 210ms": {"edit":false,"mine":false,"record":"trusted","npmRecord":true,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+## package.json: a field added
+first open (361 ms): healthy
+marked: {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+node -e "const j=JSON.parse(fs.readFileSync('package.json','utf8'));j.description='x';fs.writeFileSync('package.json',JSON.stringify(j,null,2))" -> exit 0: {"edit":true,"mine":true,"record":"pending","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+opened again (8 ms): {"edit":true,"mine":true,"record":"pending","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16} | health healthy | vite build: exit 0 "✓ built in 383ms"
+npm install -> exit 0 "npm: installed 12 package(s) in 162ms": {"edit":false,"mine":false,"record":"trusted","npmRecord":true,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+## package.json: a dependency the tree has (picocolors)
+first open (297 ms): healthy
+marked: {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+node -e "const j=JSON.parse(fs.readFileSync('package.json','utf8'));j.dependencies={...j.dependencies,picocolors:'^1.1.1'};fs.writeFileSync('package.json',JSON.stringify(j,null,2))" -> exit 0: {"edit":true,"mine":true,"record":"pending","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+opened again (8 ms): {"edit":true,"mine":true,"record":"pending","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16} | health healthy | vite build: exit 0 "✓ built in 374ms"
+npm install -> exit 0 "npm: installed 12 package(s) in 159ms": {"edit":false,"mine":false,"record":"trusted","npmRecord":true,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+## package-lock.json: same content, other bytes
+first open (338 ms): healthy
+marked: {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+node -e "fs.writeFileSync('package-lock.json',JSON.stringify(JSON.parse(fs.readFileSync('package-lock.json','utf8'))))" -> exit 0: {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+opened again (11 ms): {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16} | health healthy | vite build: exit 0 "✓ built in 326ms"
+npm install -> exit 0 "npm: installed 12 package(s) in 127ms": {"edit":false,"mine":false,"record":"trusted","npmRecord":true,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+## mkdir -p node_modules
+first open (322 ms): healthy
+marked: {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+mkdir -p node_modules -> exit 0: {"edit":true,"mine":true,"record":"absent","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":15}
+opened again (9 ms): {"edit":true,"mine":true,"record":"absent","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":15} | health healthy | vite build: exit 0 "✓ built in 336ms"
+npm install -> exit 0 "npm: installed 12 package(s) in 144ms": {"edit":false,"mine":false,"record":"trusted","npmRecord":true,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+## copied back (cp -r node_modules /tmp/nm; rm; cp -r back)
+first open (272 ms): healthy
+marked: {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+cp -r node_modules /tmp/nm && rm -rf node_modules && cp -r /tmp/nm node_modules -> exit 1 "cp: Permission denied": {"edit":true,"mine":true,"record":"absent","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":15}
+opened again (10 ms): {"edit":true,"mine":true,"record":"absent","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":15} | health healthy | vite build: exit 0 "✓ built in 348ms"
+npm install -> exit 0 "npm: installed 12 package(s) in 143ms": {"edit":false,"mine":false,"record":"trusted","npmRecord":true,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+## npm install cross-env@10.1.0 in the terminal, page reloaded at its first line
+first open (289 ms): healthy
+marked: {"edit":true,"mine":true,"record":"trusted","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}
+cut: at the first line of npm install
+opened again (8 ms): {"edit":true,"mine":true,"record":"pending","npmRecord":false,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16} | health healthy | vite build: exit 0 "✓ built in 338ms"
+npm install -> exit 0 "npm: installed 12 package(s) in 141ms": {"edit":false,"mine":false,"record":"trusted","npmRecord":true,"picocolors":"loads","crossEnv":"MODULE_NOT_FOUND","esbuild":"runs","entries":16}

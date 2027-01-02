@@ -59,6 +59,10 @@ it is an infidelity, not extra safety.
   2. **Request-identity drift at open** — exact `package.json` text (already in
      the v3 claim) and the stored lockfile hash compare at claim check; a
      mismatch is a miss that runs real arrival.
+
+     > Corrected (2027-01-02, owner's decision, ADR-0635 Corrections): at an open over a
+     > `node_modules` that stands, a mismatch runs nothing; the claim stays as it is, a miss for
+     > runtime bindings and the installer's record proof. Arrival runs where there is no tree.
 - Writes into `node_modules` by anything that is not the installer protocol —
   guest fs, tools writing temp/cache files, terminal commands, package code at
   run time — neither demote, revoke, nor dirty the claim. The reserved claim
@@ -110,3 +114,6 @@ it is an infidelity, not extra safety.
 2026-09-10 — ADR-0415 supersedes only the reach/saved-open clauses named there; other decisions remain active.
 
 2026-12-28 — a program's removal of the claim revokes it (inline correction under Decision).
+
+2027-01-02 — Decision 2 «a mismatch is a miss that runs real arrival»: not at an open over a standing
+`node_modules` (owner's decision of 2027-01-02, verbatim in ADR-0635 Corrections); inline correction there.

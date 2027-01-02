@@ -53,6 +53,10 @@ three kernel Workers, over Playwright and over CDP auto-attach (control: a page 
 arose there. No-COI `toolchain.install` is not this gap: the same line reaches the embedder once as a `stderr` event
 of the sandbox (`tests/no-coi/no-coi-optional-script-warning.spec.ts`).
 
+Since 2027-01-02 an open installs only where there is no `node_modules`, or an empty one (ADR-0635 Corrections): the
+ensure this warning comes from is that first install. The probe's project is such one; run again on the head of that
+change, the same (`reference/ensure-output-unseen/keeps.txt`: `"open": {"ok": true, "messages": []}`).
+
 These are concrete instances of this item's contract gap; resolve the surface
 question (console / terminal / health UI, which severities) in this item's
 refine — never as a side contract elsewhere.
