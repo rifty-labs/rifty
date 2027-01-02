@@ -12,8 +12,9 @@ code: [apps/playground/src/adapters/playground-app.tsx, apps/playground/src/comp
 ## Context
 
 Observed 2027-01-02 on main `ed02364895` and `6221840470`, Chromium, Playground with COI: a scratch
-edited and made unopenable (a `.git/config` line git refuses; `rm .git/HEAD`), reload → launcher,
-scratch `ACTIVE` and dirty, toast `Project reopen failed`. Evidence:
+edited and made unopenable (a `.git/config` line git refuses; `rm .git/HEAD`; both open since H60 and
+H61, `echo 'ref: HEAD' > .git/HEAD` still does not), reload → launcher, scratch `ACTIVE` and dirty,
+toast `Project reopen failed`. Evidence:
 `reference/h60-failed-reopen-evidence.md`. `bound()` is then `undefined`. Then:
 
 - Export: the footer/Browser details `Export archive` cannot be reached — `.rf-launcher__veil`

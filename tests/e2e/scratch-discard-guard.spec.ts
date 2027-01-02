@@ -2,7 +2,7 @@
  * Every way off a dirty scratch asks first (ADR-0165 §9): a preset deep link, and
  * New from starter / opening a saved project while no project is bound (a failed
  * reopen). Real owner and OPFS; the reopen fails on a real damaged repository
- * (`rm .git/HEAD`). A clean scratch or a fresh profile never gets the dialog.
+ * (a `HEAD` that names itself). A clean scratch or a fresh profile never gets the dialog.
  */
 import { type Page, expect, test } from '@playwright/test';
 import {
@@ -55,7 +55,7 @@ async function saveScratchAs(page: Page, name: string): Promise<void> {
 /** Dirty `project-files` scratch whose reopen fails: the page stays unbound. */
 async function failedReopen(page: Page, marker: string): Promise<void> {
   await dirtyScratch(page, 'project-files', marker);
-  await runTerminalLineSettled(page, 'rm .git/HEAD', 30_000);
+  await runTerminalLineSettled(page, "echo 'ref: HEAD' > .git/HEAD", 30_000);
   await page.reload();
   await waitForProjectIndex(page);
   await expect(page.locator('.rf-toast', { hasText: 'Project reopen failed' })).toBeVisible({
