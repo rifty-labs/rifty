@@ -4,7 +4,7 @@ status: draft
 title: The exit status a runtime.eval program sets without a synchronous exit() is not told
 created: 2027-01-02
 why: In the SDK Worker without a toolchain the embedder learns a status only from a synchronous `process.exit(n)`; `process.exitCode = 4` is lost
-sources: [docs/backlog/runtime-js/reference/sdk-worker-async-error-has-no-owner/main-and-node.json]
+sources: [docs/public/compat/process.md, docs/backlog/runtime-js/reference/sdk-worker-async-error-has-no-owner/main-and-node.json]
 code: [packages/runtime-js/src/runtime-program.ts, packages/runtime-js/src/protocol.ts]
 ---
 

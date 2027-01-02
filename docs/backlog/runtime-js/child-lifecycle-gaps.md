@@ -299,7 +299,8 @@ What the table does not judge:
 - a real signal: in and after `'exit'` `kill()` and `kill(pid)` send 0;
 - a symbol on `ChildProcess` other than `Symbol.dispose`, and a field that appears at the death;
 - `fork one`/`pair end-t2 read` are judged, but wait on the same host timers of `main` as the four cells out of the
-  gate (one answer in 125 of 125 runs).
+  gate (one answer in 125 of 125 runs with no CPU limit; on 2 cores 1 of 30 runs of the table gave another for `fork pair`: `'exit'` and
+  `'close'` before the read, `signalCode` `SIGTERM`; PR #2387 at a758374d73, its `src` that of `main` 6e47ce9153).
 
 #### Not a death by a signal
 
