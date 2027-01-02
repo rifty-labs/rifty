@@ -289,7 +289,10 @@ class RealmExchange {
    * takes that timer along: `release` runs in the same turn, none of its code waits for the ack (#2388).
    */
   delivered(release: () => void): Promise<void> {
-    if (this.#peerReceived || this.#over.signal.aborted) return Promise.resolve();
+    if (this.#peerReceived || this.#over.signal.aborted) {
+      release();
+      return Promise.resolve();
+    }
     return new Promise<void>((resolve) => {
       const done = (): void => {
         release();

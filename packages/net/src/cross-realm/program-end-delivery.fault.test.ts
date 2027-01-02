@@ -94,8 +94,8 @@ it("an answer still on its way at the program's end reaches its client whole", a
 
 it('an answer its client has yet to make room for is a request still open', async () => {
   const { own, response, chunks } = await ask([], Buffer.alloc(6 * 1024 * 1024));
+  onTestFinished(() => response.body?.cancel());
   // The window, 2.5 MiB in pieces of 64 KiB.
   await vi.waitFor(() => expect(chunks()).toBeGreaterThanOrEqual(40));
   expect(own.end()).toBe(true);
-  await response.body?.cancel();
 });
