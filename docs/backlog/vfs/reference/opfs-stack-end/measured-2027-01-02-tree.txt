@@ -3708,6 +3708,10 @@ mkdiralone     broken by process: 2 11 15 47 22 1 | partial: 0 0 0 0 0 0
 chmod          broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
 utimes         broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
 symlink        broken by process: 17 16 17 17 17 15 | partial: 0 0 0 0 0 0
+renamedirover, what was wrong, by follow-up:
+    retry 3 {"in the index, not listed by its directory":3} {"opfs-index-entry.ts:66":3}
+    renameover 14 {"in the index, not listed by its directory":14} {"opfs-index-entry.ts:66":14}
+    retry+renameover 21 {"in the index, not listed by its directory":21} {"opfs-index-entry.ts:66":21}
 ### files warm: broken 1507, partial 948
 write          broken by process: 74 21 21 21 22 74 | partial: 0 0 0 0 0 0
 overwrite      broken by process: 0 0 0 0 0 0 | partial: 0 0 0 0 0 0
