@@ -1,0 +1,45 @@
+early-end cells 504 answered 504 more than one answer: node 0 main 0
+= Node; L all of it, 'exit' first; O all, other order; p a part; 0 nothing; S status
+                           exit-body    throw-body   SIGKILL-body exit-tick    throw-tick   exit-job     exit-await   exit-writecb ends-tick    ends-body    exit-immedia exit-timer  
+root pipe from-await       0            0            0            p            p            0            0            0            O            =            =            =           
+root pipe from-tick        L            L            =            =            =            =            =            =            =            =            =            =           
+root pipe from-timer       L            L            =            =            =            =            =            =            =            =            =            =           
+root pipe from-immediate   L            L            =            =            =            =            =            =            =            =            =            =           
+root pipe from-fs          L            L            =            =            =            =            =            =            =            =            =            =           
+root pipe from-close       L            L            =            =            =            =            =            =            =            =            =            =           
+root fork from-await       0            0            0            p            p            0            0            0            O            =            =            =           
+root fork from-tick        0            0            0            p            p            0            0            0            O            =            =            =           
+root fork from-timer       0            0            0            p            p            0            0            0            O            =            =            =           
+root fork from-immediate   0            0            0            p            p            0            0            0            O            =            =            =           
+root fork from-fs          0            0            0            p            p            0            0            0            O            =            =            =           
+root fork from-close       0            0            0            p            p            0            0            0            O            =            =            =           
+root execFile from-await   0            0            0            p            p            0            0            0            O            =            =            =           
+root execFile from-tick    =            =            =            =            =            =            =            =            =            =            =            =           
+root execFile from-timer   =            =            =            =            =            =            =            =            =            =            =            =           
+root execFile from-immediate =            =            =            =            =            =            =            =            =            =            =            =           
+root execFile from-fs      =            =            =            =            =            =            =            =            =            =            =            =           
+root execFile from-close   =            =            =            =            =            =            =            =            =            =            =            =           
+root file from-await       0            0            0            p            p            0            0            0            O            =            =            =           
+root file from-tick        =            =            =            =            =            =            =            =            =            =            =            =           
+root file from-timer       =            =            =            =            =            =            =            =            =            =            =            =           
+root file from-immediate   =            =            =            =            =            =            =            =            =            =            =            =           
+root file from-fs          =            =            =            =            =            =            =            =            =            =            =            =           
+root file from-close       =            =            =            =            =            =            =            =            =            =            =            =           
+root stdin from-await      0            0            0            p            p            0            0            0            O            =            =            =           
+root stdin from-tick       0            0            0            p            p            0            0            0            O            =            =            =           
+root stdin from-timer      0            0            0            p            p            0            0            0            O            =            =            =           
+root stdin from-immediate  0            0            0            p            p            0            0            0            O            =            =            =           
+root stdin from-fs         0            0            0            p            p            0            0            0            O            =            =            =           
+root stdin from-close      0            0            0            p            p            0            0            0            O            =            =            =           
+nested pipe from-top       0            0            0            p            p            0            0            0            O            =            =            =           
+nested fork from-top       0            0            0            p            p            0            0            0            O            =            =            =           
+nested execFile from-top   0            0            0            p            p            0            0            0            O            =            =            =           
+nested file from-top       0            0            0            p            p            0            0            0            O            =            =            =           
+nested stdin from-top      0            0            0            p            p            0            0            0            O            =            =            =           
+nested inherit from-top    0            0            0            p            p            0            0            0            O            =            =            =           
+nested inherit from-await  0            0            0            p            p            0            0            0            O            =            =            =           
+nested inherit from-tick   =            =            =            =            =            =            =            =            =            =            =            =           
+nested inherit from-timer  =            =            =            =            =            =            =            =            =            =            =            =           
+nested inherit from-immediate =            =            =            =            =            =            =            =            =            =            =            =           
+nested inherit from-fs     =            =            =            =            =            =            =            =            =            =            =            =           
+nested inherit from-close  =            =            =            =            =            =            =            =            =            =            =            =           
