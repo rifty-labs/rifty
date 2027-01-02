@@ -112,7 +112,11 @@
     "fs-open-file": "node",
     "fs-rm-recursive-forms": "node",
     "fs-rm-recursive-open-file": "node",
-    "fs-rm-recursive-watch": "node",
+    "fs-rm-recursive-watch": {
+      "stdout": "rmSync rename:x | rename:a,rename:b | 1>0 0 | keep\nrm rename:x | rename:a,rename:b | 1>0 0 | keep\npromises.rm rename:x | rename:a,rename:b | 1>0 0 | keep\nrmdir rename:x | rename:a,rename:b | 1>0 0 | keep\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "fs-open-file-calls": "node",
     "fs-write-data-kinds": "node",
     "fs-file-signal": "node",
@@ -1248,7 +1252,11 @@
     "fs-open-file": "node",
     "fs-rm-recursive-forms": "node",
     "fs-rm-recursive-open-file": "node",
-    "fs-rm-recursive-watch": "node",
+    "fs-rm-recursive-watch": {
+      "stdout": "rmSync rename:x | rename:a,rename:b | 1>0 0 | keep\nrm rename:x | rename:a,rename:b | 1>0 0 | keep\npromises.rm rename:x | rename:a,rename:b | 1>0 0 | keep\nrmdir rename:x | rename:a,rename:b | 1>0 0 | keep\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "fs-open-file-calls": "node",
     "fs-open-file-other-process": "node",
     "fs-open-races": "node",

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { Invariant } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
 import openFileCase from '../../../tools/node-parity-runner/cases/fs/open-file-outlives-its-name.case.ts';
 import rmFormsCase from '../../../tools/node-parity-runner/cases/fs/rm-recursive-forms.case.ts';
 import rmOpenFileCase from '../../../tools/node-parity-runner/cases/fs/rm-recursive-open-file.case.ts';
@@ -139,6 +140,31 @@ const MAIN = `process.argv[2] = Symbol.for('rifty.realm.v1') in globalThis ? '50
 require('./open-file.cjs');
 `;
 
+// Node v24.16.0: a `watchFile` poll's stat racing the unlink sees the file at nlink 0, the size kept
+// (#2348). Under CPUQuota=30%, 40 at a time, 2000 runs: `1>1 0,1>0 0` in 16 of 8000 form lines
+// (rmdir 7, rm 5, promises.rm 4); idle, 20 at a time: 0 of 3000 runs. rifty's outcome is pinned.
+const RM_WATCH_FILE = ['1>0 0', '1>1 0,1>0 0'];
+const RM_WATCH_RACE: Invariant = {
+  text: "each form's line as Node's, its watchFile column `1>0 0` or `1>1 0,1>0 0`",
+  broken: (stdout) => {
+    const lines = stdout.split('\n');
+    const held =
+      lines.length === 5 &&
+      lines[4] === '' &&
+      ['rmSync', 'rm', 'promises.rm', 'rmdir'].every((form, at) =>
+        RM_WATCH_FILE.some(
+          (file) => lines[at] === `${form} rename:x | rename:a,rename:b | ${file} | keep`,
+        ),
+      );
+    return held ? null : RM_WATCH_RACE.text;
+  },
+};
+
+/** Each racing row's invariant check, by program name. */
+export const openFileInvariants: ReadonlyMap<string, Invariant> = new Map([
+  ['fs-rm-recursive-watch', RM_WATCH_RACE],
+]);
+
 export const openFilePrograms: readonly NodeFileProgram[] = [
   {
     // 272 rows: a file changed in 16 ways, and in none, under a descriptor, at 16 moments.
@@ -158,7 +184,12 @@ export const openFilePrograms: readonly NodeFileProgram[] = [
     files: { 'main.js': rmOpenFileCase.code },
     argv: ['main.js'],
   },
-  { name: 'fs-rm-recursive-watch', files: { 'main.js': rmWatchCase.code }, argv: ['main.js'] },
+  {
+    name: 'fs-rm-recursive-watch',
+    files: { 'main.js': rmWatchCase.code },
+    argv: ['main.js'],
+    nodeInvariant: RM_WATCH_RACE.text,
+  },
 ];
 
 /** no-COI children need the Service Worker: `tests/no-coi/no-coi-child-processes.spec.ts` runs it there. */

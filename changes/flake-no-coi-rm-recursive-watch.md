@@ -1,0 +1,1 @@
+- Parity `fs/rm-recursive-watch`: `watchFile` is armed by its first event, not a 300 ms wait. A loaded Node took its base after the remove (`0>0 0`). The `node-file-parity` row is a racing row: a Node poll may see the file at nlink 0 (`1>1 0` before `1>0 0`). rifty's line stays pinned exactly, no-COI and COI (#2348).
