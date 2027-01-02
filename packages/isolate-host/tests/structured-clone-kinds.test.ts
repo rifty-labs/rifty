@@ -1,9 +1,9 @@
 /**
  * Differential parity against live Node v24.16.0 for `structured-clone/kinds.ts` fast paths:
  * `ArrayBuffer.isView` gate, `Object.prototype.toString` non-throwing path when `Symbol.toStringTag`
- * is absent, `tagHint` fast path, lazy `WebAssembly` construction tracker, `Error.stackTraceLimit`
- * suppression, Proxy trap non-invocation, `Reflect.construct` / cross-prototype mutation, and
- * prototype / intrinsic pollution.
+ * is absent, `tagHint` fast path, `Error.stackTraceLimit` suppression, Proxy trap non-invocation,
+ * `Reflect.construct` / cross-prototype mutation, prototype / intrinsic pollution, and untouched
+ * `WebAssembly` constructors / error stacks.
  */
 import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
@@ -201,6 +201,13 @@ describe('structuredClone kinds.ts fast paths match Node v24.16.0', () => {
       const pPlain = new Proxy({ a: 1, get [Symbol.toStringTag]() { log.push('target-tag'); return 'X'; } }, traps('plain'));
       const pDate = new Proxy(new Date(0), traps('date'));
       const pMap = new Proxy(new Map([[1, 2]]), traps('map'));
+      const pAb = new Proxy(new ArrayBuffer(4), traps('ab'));
+      const pErr = new Proxy(new Error('e'), traps('err'));
+      const revDirect = Proxy.revocable({ a: 1 }, traps('rev-direct'));
+      revDirect.revoke();
+      const revProto = Proxy.revocable({}, traps('rev-proto'));
+      revProto.revoke();
+      const protoRevProxy = Object.setPrototypeOf({ a: 1 }, revProto.proxy);
       const protoProxyPlain = Object.setPrototypeOf({ a: 1 }, new Proxy({}, traps('proto-plain')));
       const protoProxyMap = Object.setPrototypeOf(new Map([[1, 2]]), new Proxy({}, traps('proto-map')));
       const ownGetterTag = { a: 1, get [Symbol.toStringTag]() { log.push('own-tag-getter'); return 'Map'; } };
@@ -208,6 +215,10 @@ describe('structuredClone kinds.ts fast paths match Node v24.16.0', () => {
         pPlain: probe(() => structuredClone(pPlain)),
         pDate: probe(() => structuredClone(pDate)),
         pMap: probe(() => structuredClone(pMap)),
+        pAb: probe(() => structuredClone(pAb)),
+        pErr: probe(() => structuredClone(pErr)),
+        revDirect: probe(() => structuredClone(revDirect.proxy)),
+        protoRevProxy: probe(() => structuredClone(protoRevProxy)),
         protoProxyPlain: probe(() => structuredClone(protoProxyPlain)),
         protoProxyMap: probe(() => structuredClone(protoProxyMap)),
         ownGetterTag: probe(() => structuredClone(ownGetterTag)),
@@ -421,7 +432,7 @@ describe('structuredClone kinds.ts fast paths match Node v24.16.0', () => {
     });
   });
 
-  it('fresh isolate starting with Reflect.construct(WebAssembly.Memory, ..., Object) trips the Wasm tracker immediately', async () => {
+  it('fresh isolate classifying Reflect.construct(WebAssembly.Memory, ..., Object) matches Node', async () => {
     await expectSameAsNode(`
       ${PROBE_HELPER}
       const m = Reflect.construct(WebAssembly.Memory, [{ initial: 1 }], Object);
@@ -429,7 +440,7 @@ describe('structuredClone kinds.ts fast paths match Node v24.16.0', () => {
     `);
   });
 
-  it('fresh isolate starting with WebAssembly.Module.prototype.constructor trips the Wasm tracker immediately', async () => {
+  it('fresh isolate classifying WebAssembly.Module.prototype.constructor matches Node gap', async () => {
     const code = `
       const minWasm = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
       const m = new WebAssembly.Module.prototype.constructor(minWasm);
@@ -444,7 +455,7 @@ describe('structuredClone kinds.ts fast paths match Node v24.16.0', () => {
     });
   });
 
-  it('fresh isolate starting with vm.runInNewContext Wasm construction trips the Wasm tracker', async () => {
+  it('fresh isolate classifying vm.runInNewContext Wasm construction matches Node', async () => {
     const code = `
       const vm = require('node:vm');
       const m = vm.runInNewContext('Reflect.construct(WebAssembly.Memory, [{ initial: 1 }], Object)');
@@ -452,5 +463,152 @@ describe('structuredClone kinds.ts fast paths match Node v24.16.0', () => {
       catch (e) { console.log(e.name); }
     `;
     await expectSameAsNode(code);
+  });
+
+  it('WebAssembly constructors preserve Node error stacks and uncaught error reporting (no Object.construct wrapper frame)', async () => {
+    // 1. Caught errors: CompileError (Module), TypeError (Memory), and start-function throw (Instance),
+    // including Error.stackTraceLimit = 1 where a wrapper frame would displace the user frame.
+    const caughtCode = `
+      // (module (import "e" "f" (func $f)) (start $f))
+      const startWasm = new Uint8Array([
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+        0x02, 0x07, 0x01, 0x01, 0x65, 0x01, 0x66, 0x00, 0x00,
+        0x08, 0x01, 0x00,
+      ]);
+      function firstFrames(fn, limit) {
+        const prev = Error.stackTraceLimit;
+        Error.stackTraceLimit = limit;
+        try {
+          fn();
+          return [];
+        } catch (e) {
+          return String(e.stack || '').split('\\n').slice(1, 3).map((l) => l.trim());
+        } finally {
+          Error.stackTraceLimit = prev;
+        }
+      }
+      function loadBadModule() { return new WebAssembly.Module(new Uint8Array([1, 2, 3, 4])); }
+      function loadBadMemory() { return new WebAssembly.Memory({ initial: -1 }); }
+      const startMod = new WebAssembly.Module(startWasm);
+      function boom() { throw new Error('start-boom'); }
+      function runStart() { return new WebAssembly.Instance(startMod, { e: { f: boom } }); }
+
+      const out = {
+        modLimit1: firstFrames(loadBadModule, 1),
+        memLimit1: firstFrames(loadBadMemory, 1),
+        startFrames: firstFrames(runStart, 3),
+      };
+      console.log(JSON.stringify(out));
+    `;
+    const oracleCaught = await nodeRun(['-e', caughtCode], { env: {} });
+    expect({ stderr: oracleCaught.stderr, status: oracleCaught.status }).toEqual({
+      stderr: '',
+      status: 0,
+    });
+    const guestCaught = await runCode(caughtCode, { timeoutMs: 30_000 });
+    expect({ stderr: guestCaught.stderr, exitCode: guestCaught.exitCode }).toEqual({
+      stderr: '',
+      exitCode: 0,
+    });
+    type FrameReport = { modLimit1: string[]; memLimit1: string[]; startFrames: string[] };
+    const oracleFrames = JSON.parse(oracleCaught.stdout) as FrameReport;
+    const guestFrames = JSON.parse(guestCaught.stdout) as FrameReport;
+    // Top user frames match Node (never displaced by `at Object.construct (node:internal/rifty:...)`).
+    expect(guestFrames.modLimit1[0]).toContain('at loadBadModule');
+    expect(guestFrames.memLimit1[0]).toContain('at loadBadMemory');
+    expect(guestFrames.startFrames[0]).toContain('at boom');
+    expect(guestFrames.startFrames[1]).toContain('at runStart');
+    expect(JSON.stringify(guestFrames)).not.toContain('Object.construct');
+    expect(JSON.stringify(guestFrames)).not.toContain('node:internal/rifty');
+    expect(oracleFrames.modLimit1[0]).toContain('at loadBadModule');
+    expect(oracleFrames.memLimit1[0]).toContain('at loadBadMemory');
+    expect(oracleFrames.startFrames[0]).toContain('at boom');
+    expect(oracleFrames.startFrames[1]).toContain('at runStart');
+
+    // 2. Uncaught CompileError: stderr keeps source line + caret (not stripped by a rifty throw site).
+    const uncaughtCode =
+      'function load() { return new WebAssembly.Module(new Uint8Array([1, 2, 3, 4])); }\nload();';
+    const oracleUncaught = await nodeRun(['-e', uncaughtCode], { env: {} });
+    const guestUncaught = await runCode(uncaughtCode, { timeoutMs: 30_000 });
+    expect(oracleUncaught.status).toBe(1);
+    expect(guestUncaught.exitCode).toBe(1);
+    expect(guestUncaught.stderr).toContain('function load() { return new WebAssembly.Module');
+    expect(guestUncaught.stderr).toContain('^');
+    expect(guestUncaught.stderr).toContain('CompileError:');
+    expect(guestUncaught.stderr).not.toContain('Object.construct');
+  });
+
+  it('Object.prototype.{get,apply,construct} pollution cannot intercept WebAssembly constructors or bypass classification', async () => {
+    await expectSameAsNode(`
+      ${PROBE_HELPER}
+      const hits = [];
+      let leakedTarget = null;
+      Object.defineProperty(Object.prototype, 'get', {
+        __proto__: null,
+        configurable: true,
+        value(target, prop, receiver) {
+          hits.push('get:' + String(prop));
+          leakedTarget = target;
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+      Object.defineProperty(Object.prototype, 'apply', {
+        __proto__: null,
+        configurable: true,
+        value() {
+          hits.push('apply');
+          return 'hijacked';
+        },
+      });
+      Object.defineProperty(Object.prototype, 'construct', {
+        __proto__: null,
+        configurable: true,
+        value() {
+          hits.push('construct');
+          return {};
+        },
+      });
+      const protoAccess = WebAssembly.Memory.prototype === Object.getPrototypeOf(new WebAssembly.Memory({ initial: 1 }));
+      const callWithoutNew = probe(() => WebAssembly.Module());
+      delete Object.prototype.get;
+      delete Object.prototype.apply;
+      delete Object.prototype.construct;
+
+      class MyMem extends WebAssembly.Memory {}
+      const subMem = new MyMem({ initial: 1 });
+      delete WebAssembly.Tag.prototype[Symbol.toStringTag];
+      const jsTagNoTag = probe(() => structuredClone(WebAssembly.JSTag));
+
+      console.log(JSON.stringify({
+        hits,
+        leaked: leakedTarget !== null,
+        protoAccess,
+        callWithoutNew,
+        subMem: probe(() => structuredClone(subMem)),
+        jsTagNoTag,
+      }));
+    `);
+  });
+
+  it('allowSharedArrayBuffer: false classifies plain objects, ArrayBuffer, spoofed SharedArrayBuffer tag, and WebAssembly.Memory without throwing', async () => {
+    const code = `
+      ${PROBE_HELPER}
+      const results = {
+        plain: probe(() => structuredClone({ a: 1 })),
+        ab: probe(() => structuredClone(new Uint8Array([4, 5]).buffer)),
+        spoofSab: probe(() => structuredClone({ [Symbol.toStringTag]: 'SharedArrayBuffer', x: 2 })),
+        mem: probe(() => structuredClone(new WebAssembly.Memory({ initial: 1 }))),
+      };
+      console.log(JSON.stringify(results));
+    `;
+    const guest = await runCode(code, { timeoutMs: 30_000, allowSharedArrayBuffer: false });
+    expect({ stderr: guest.stderr, exitCode: guest.exitCode }).toEqual({ stderr: '', exitCode: 0 });
+    expect(JSON.parse(guest.stdout)).toEqual({
+      plain: { ok: true, kind: 'Object', ctorName: 'Object', keys: ['a'], vals: [1] },
+      ab: { ok: true, kind: 'ArrayBuffer', bytes: [4, 5], ctorName: 'ArrayBuffer' },
+      spoofSab: { ok: true, kind: 'Object', ctorName: 'Object', keys: ['x'], vals: [2] },
+      mem: { ok: false, name: 'DataCloneError', message: '#<Memory> could not be cloned.' },
+    });
   });
 });

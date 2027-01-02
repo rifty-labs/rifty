@@ -6,7 +6,7 @@
  * (`proxyIdentity`). Declared (no side-effect-free brand in JS): a Promise, generator, iterator or
  * `Intl` object is told by its prototype chain, an `arguments` object by its `[[Class]]`.
  */
-import { maskSource, proxyIdentity, unmaskSource } from '@riftydev/runtime-js/internal';
+import { proxyIdentity, unmaskSource } from '@riftydev/runtime-js/internal';
 import { wasmMemoryKind } from '../web-shim.ts';
 import { parseFuncHeaderName } from './func-name.ts';
 
@@ -14,16 +14,10 @@ export { wasmMemoryKind };
 
 type Fn = (...args: never[]) => unknown;
 export const apply = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
-const construct = Reflect.construct as (
-  target: Fn,
-  args: readonly unknown[],
-  newTarget: Fn,
-) => unknown;
 export const gopd = Object.getOwnPropertyDescriptor;
 export const hasOwn = Object.hasOwn;
 export const getProto = Object.getPrototypeOf as (o: object) => object | null;
 const setProto = Object.setPrototypeOf;
-const defineProperty = Object.defineProperty;
 const freeze = Object.freeze;
 const create = Object.create;
 const ObjectProto = Object.prototype;
@@ -227,79 +221,6 @@ const intrinsicProtoMap: Map<object, string> = (() => {
   return map;
 })();
 
-/**
- * Starts `true` so direct unit callers without `installWasmTracker()` still classify Wasm values;
- * `installWasmTracker()` (called by `installStructuredClone`) wraps the guest WebAssembly entry
- * points and flips this to `false` until guest code actually constructs or compiles a Wasm value.
- */
-let wasmChecksActive = true;
-let wasmTrackerInstalled = false;
-
-const WASM_CTORS = ['Module', 'Memory', 'Table', 'Global', 'Instance', 'Tag', 'Exception'] as const;
-const WASM_FACTORIES = ['compile', 'instantiate'] as const;
-
-/** Tracks guest WebAssembly object construction so isolates that never use Wasm skip its 7 checks. */
-export function installWasmTracker(): void {
-  if (wasmTrackerInstalled || Wasm === undefined) return;
-  wasmTrackerInstalled = true;
-  wasmChecksActive = false;
-  const identity = getProxyIdentity();
-  for (let i = 0; i < WASM_CTORS.length; i++) {
-    const name = WASM_CTORS[i] as string;
-    const desc = gopd(Wasm, name);
-    if (desc === undefined || !hasOwn(desc, 'value') || typeof desc.value !== 'function') continue;
-    const orig = desc.value as Fn;
-    const wrapped = identity.wrap(orig, {
-      construct(target, args, newTarget) {
-        const res = construct(target, args, newTarget as Fn);
-        wasmChecksActive = true;
-        return res as object;
-      },
-    });
-    maskSource(wrapped, unmaskSource(orig) as object);
-    defineProperty(Wasm, name, {
-      __proto__: null,
-      value: wrapped,
-      writable: desc.writable,
-      enumerable: desc.enumerable,
-      configurable: desc.configurable,
-    } as PropertyDescriptor);
-    const proto = (orig as unknown as { prototype?: object }).prototype;
-    if (proto !== undefined) {
-      const cDesc = gopd(proto, 'constructor');
-      if (cDesc?.configurable) {
-        defineProperty(proto, 'constructor', {
-          __proto__: null,
-          value: wrapped,
-          writable: cDesc.writable,
-          enumerable: cDesc.enumerable,
-          configurable: cDesc.configurable,
-        } as PropertyDescriptor);
-      }
-    }
-  }
-  for (let i = 0; i < WASM_FACTORIES.length; i++) {
-    const name = WASM_FACTORIES[i] as string;
-    const desc = gopd(Wasm, name);
-    if (desc === undefined || !hasOwn(desc, 'value') || typeof desc.value !== 'function') continue;
-    const orig = desc.value as Fn;
-    const wrapped = identity.wrap(orig, {
-      apply(target, self, args) {
-        wasmChecksActive = true;
-        return apply(target, self, args);
-      },
-    });
-    maskSource(wrapped, unmaskSource(orig) as object);
-    defineProperty(Wasm, name, {
-      __proto__: null,
-      value: wrapped,
-      writable: desc.writable,
-      enumerable: desc.enumerable,
-      configurable: desc.configurable,
-    } as PropertyDescriptor);
-  }
-}
-
 export function tries(fn: Fn | undefined, self: unknown, args: readonly unknown[]): boolean {
   if (fn === undefined) return false;
   try {
@@ -409,28 +330,24 @@ function kindByTagHint(o: object, tag: string): Kind | undefined {
     case 'AsyncDisposableStack':
       return tries(asyncDisposableDisposed, o, EMPTY) ? 'Exotic' : undefined;
     case 'WebAssembly.Module':
-      return wasmChecksActive && tries(wasmModuleExports, undefined, [o])
-        ? 'WasmModule'
-        : undefined;
+      return tries(wasmModuleExports, undefined, [o]) ? 'WasmModule' : undefined;
     case 'WebAssembly.Memory':
-      return wasmChecksActive && wasmMemoryKind(o) !== 'none' ? 'WasmMemory' : undefined;
+      return wasmMemoryKind(o) !== 'none' ? 'WasmMemory' : undefined;
     case 'WebAssembly.Table':
-      return wasmChecksActive && tries(wasmTableLength, o, EMPTY) ? 'Exotic' : undefined;
+      return tries(wasmTableLength, o, EMPTY) ? 'Exotic' : undefined;
     case 'WebAssembly.Global':
-      return wasmChecksActive && tries(wasmGlobalValue, o, EMPTY) ? 'Exotic' : undefined;
+      return tries(wasmGlobalValue, o, EMPTY) ? 'Exotic' : undefined;
     case 'WebAssembly.Instance':
-      return wasmChecksActive && tries(wasmInstanceExports, o, EMPTY) ? 'Exotic' : undefined;
+      return tries(wasmInstanceExports, o, EMPTY) ? 'Exotic' : undefined;
     case 'WebAssembly.Tag':
       return (wasmJsTag !== undefined && o === wasmJsTag) ||
-        (wasmChecksActive &&
-          wasmExceptionIs !== undefined &&
+        (wasmExceptionIs !== undefined &&
           dummyWasmExc !== undefined &&
           tries(wasmExceptionIs, dummyWasmExc, [o]))
         ? 'Exotic'
         : undefined;
     case 'WebAssembly.Exception':
-      return wasmChecksActive &&
-        wasmExceptionIs !== undefined &&
+      return wasmExceptionIs !== undefined &&
         dummyWasmTagArgs !== undefined &&
         tries(wasmExceptionIs, o, dummyWasmTagArgs)
         ? 'Exotic'
@@ -457,26 +374,15 @@ export function kindOf(o: object): Kind {
     hasTag = true;
     if (hasOwn(ownTag, 'value') && typeof ownTag.value === 'string') tagHint = ownTag.value;
   }
+  let reachedObjProto = false;
   const proto = getProto(o);
   if (proto === ObjectProto) {
-    if (!hasTag) {
-      const objTag = gopd(ObjectProto, toStringTag);
-      if (objTag !== undefined) {
-        hasTag = true;
-        if (hasOwn(objTag, 'value') && typeof objTag.value === 'string') tagHint = objTag.value;
-      }
-    }
+    reachedObjProto = true;
   } else if (proto !== null) {
     let protoResolved = false;
     for (let at: object | null = proto, hops = 1; at !== null; at = getProto(at), hops++) {
       if (at === ObjectProto) {
-        if (!hasTag) {
-          const objTag = gopd(ObjectProto, toStringTag);
-          if (objTag !== undefined) {
-            hasTag = true;
-            if (hasOwn(objTag, 'value') && typeof objTag.value === 'string') tagHint = objTag.value;
-          }
-        }
+        reachedObjProto = true;
         break;
       }
       if (isProxy(at)) {
@@ -498,6 +404,13 @@ export function kindOf(o: object): Kind {
           if (hasOwn(d, 'value') && typeof d.value === 'string') tagHint = d.value;
         }
       }
+    }
+  }
+  if (reachedObjProto && !hasTag) {
+    const objTag = gopd(ObjectProto, toStringTag);
+    if (objTag !== undefined) {
+      hasTag = true;
+      if (hasOwn(objTag, 'value') && typeof objTag.value === 'string') tagHint = objTag.value;
     }
   }
 
@@ -533,7 +446,8 @@ export function kindOf(o: object): Kind {
     limDesc !== undefined &&
     hasOwn(limDesc, 'value') &&
     limDesc.writable === true &&
-    limDesc.value !== 0;
+    typeof limDesc.value === 'number' &&
+    limDesc.value > 0;
   if (suppress) ErrorLimit.stackTraceLimit = 0;
   try {
     if (tries(abByteLength, o, EMPTY)) return 'ArrayBuffer';
@@ -560,19 +474,17 @@ export function kindOf(o: object): Kind {
       tries(asyncDisposableDisposed, o, EMPTY)
     )
       return 'Exotic';
-    if (wasmChecksActive) {
-      if (tries(wasmModuleExports, undefined, [o])) return 'WasmModule';
-      if (wasmMemoryKind(o) !== 'none') return 'WasmMemory';
-      if (
-        tries(wasmTableLength, o, EMPTY) ||
-        tries(wasmGlobalValue, o, EMPTY) ||
-        tries(wasmInstanceExports, o, EMPTY) ||
-        (wasmExceptionIs !== undefined &&
-          ((dummyWasmTagArgs !== undefined && tries(wasmExceptionIs, o, dummyWasmTagArgs)) ||
-            (dummyWasmExc !== undefined && tries(wasmExceptionIs, dummyWasmExc, [o]))))
-      )
-        return 'Exotic';
-    }
+    if (tries(wasmModuleExports, undefined, [o])) return 'WasmModule';
+    if (wasmMemoryKind(o) !== 'none') return 'WasmMemory';
+    if (
+      tries(wasmTableLength, o, EMPTY) ||
+      tries(wasmGlobalValue, o, EMPTY) ||
+      tries(wasmInstanceExports, o, EMPTY) ||
+      (wasmExceptionIs !== undefined &&
+        ((dummyWasmTagArgs !== undefined && tries(wasmExceptionIs, o, dummyWasmTagArgs)) ||
+          (dummyWasmExc !== undefined && tries(wasmExceptionIs, dummyWasmExc, [o]))))
+    )
+      return 'Exotic';
   } finally {
     if (suppress) ErrorLimit.stackTraceLimit = limDesc.value;
   }
