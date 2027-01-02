@@ -127,8 +127,6 @@ The same seeded bytes run unchanged under local Node 24/npm.
 - webpack loaders/plugins beyond the seeded versions. A dependency reaching an
   unsupported Node API throws `NotImplementedError`; no compatibility claim is
   inferred from this starter.
-- Public `WebAssembly.compileStreaming` and `instantiateStreaming` remain
-  explicit compat ❌ Promise-rejected gaps under ADR-0158.
 - `IncomingMessage.socket.destroy()` remains an explicit HTTP compat ⚠️ loud
   gap because a port-registry request has no per-request TCP transport;
   middleware's listener surface is covered, but a finalhandler headers-sent

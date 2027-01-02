@@ -35,7 +35,7 @@ Same class, not measured, area `runtime-js` (in scope here so one decision cover
 vm engine's facade over `compileStreaming`/`instantiateStreaming` (`quickjs-engine.ts`,
 `apply() { return Promise.reject(disabled(…)) }`) reads no source either.
 
-Browser hosts' fix for comparison: `installWebAssemblyStreamingCeilings` (`packages/runtime-js/src/builtins/fetch-globals.ts`),
+Browser hosts' fix for comparison: `installWebAssemblyStreaming` (`packages/runtime-js/src/builtins/wasm-streaming.ts`),
 `await source` then the named error; rows in `tests/e2e/fetch-keepalive-webassembly-streaming.spec.ts`.
 
 ## Question

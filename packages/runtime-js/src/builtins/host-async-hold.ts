@@ -8,7 +8,7 @@ import { cpuResumes, enqueueMicrotask } from '@riftydev/io/internal';
 import { withoutInsertions } from '../internal/async-context-text.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
-import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
+import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 export type AnyFunction = (...args: unknown[]) => unknown;
 
@@ -150,7 +150,7 @@ export function holdMethod(
     const held = counts(self, args);
     const result = reflectApply(original, self, args);
     if (held && ended()) return settledInCall(result as Promise<unknown>);
-    return held ? hold(result, plain) : result;
+    return held ? hold(result, plain, sameRealmCallbacks()) : result;
   });
 }
 

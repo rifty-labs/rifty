@@ -1,14 +1,13 @@
 /**
  * What a realm installs around Node's fetch, whichever its composition has (ADR-0622): the host's
  * fetch kept at `HOST_FETCH` and its stream classes (rifty's own resource I/O), the composition's
- * web streams, the Blob keepalive and the streaming-Wasm ceiling (ADR-0541). The globals
+ * web streams and the Blob keepalive. The globals
  * themselves are the composition's: Node's (`fetch/install.ts`, `groups/web-streams.ts`) or their
  * absence (`fetchAbsent`, `webStreamsAbsent`, `@riftydev/io`).
  */
 import {
   type BuiltinGroup,
   HOST_FETCH,
-  NotImplementedError,
   bindHostFetch,
   captureHostStreams,
   isWorker,
@@ -16,15 +15,15 @@ import {
   registerBuiltins,
   webStreams,
 } from '@riftydev/io';
-import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { baseBuiltins } from './groups/base.ts';
 import { installBlobKeepalive } from './host-async-keepalive.ts';
+import type { StreamingNamespace } from './wasm-streaming.ts';
 
 const installed = Symbol.for('rifty.fetch.installed');
 
 export interface FetchTarget {
   fetch?: typeof fetch;
-  WebAssembly?: Pick<typeof WebAssembly, 'compileStreaming' | 'instantiateStreaming'>;
+  WebAssembly?: StreamingNamespace;
 }
 
 /**
@@ -64,49 +63,4 @@ export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globa
   }
   part(target, nativeFetch);
   Object.defineProperty(slots, installed, { value: true });
-}
-
-const WEBASSEMBLY_STREAMING_APIS = ['compileStreaming', 'instantiateStreaming'] as const;
-
-/**
- * Preserve effective property + name/length/own descriptors; close the realm loudly. The source
- * first, as Node awaits it: its rejection is the call's (nothing left unhandled); once it settles,
- * the ceiling's, made at the call (the guest's frames). `await`, not `Promise.resolve`/`then`: no
- * guest replacement reaches it.
- */
-export function installWebAssemblyStreamingCeilings(namespace: FetchTarget['WebAssembly']): void {
-  if (namespace === undefined) return;
-
-  for (const name of WEBASSEMBLY_STREAMING_APIS) {
-    const original = namespace[name];
-    if (typeof original !== 'function') continue;
-    const feature = `WebAssembly.${name}`;
-    const ceiling = runtimeProxy(original, {
-      apply(_target, _this, args: unknown[]) {
-        return rejectAfter(args[0], new NotImplementedError(feature));
-      },
-    });
-    const descriptor = findPropertyDescriptor(namespace, name);
-    Object.defineProperty(namespace, name, {
-      configurable: descriptor?.configurable ?? true,
-      enumerable: descriptor?.enumerable ?? false,
-      value: ceiling,
-      writable: descriptor !== undefined && 'writable' in descriptor ? descriptor.writable : true,
-    });
-  }
-}
-
-async function rejectAfter(source: unknown, error: Error): Promise<never> {
-  await source;
-  throw error;
-}
-
-function findPropertyDescriptor(target: object, key: PropertyKey): PropertyDescriptor | undefined {
-  let owner: object | null = target;
-  while (owner !== null) {
-    const descriptor = Object.getOwnPropertyDescriptor(owner, key);
-    if (descriptor !== undefined) return descriptor;
-    owner = Object.getPrototypeOf(owner) as object | null;
-  }
-  return undefined;
 }

@@ -131,10 +131,8 @@ export {
   type RunNodeEntryOptions,
 } from '../builtins/node-entry.ts';
 // A no-COI realm's program install (ADR-0622): `fetch` is the entry's part.
-export {
-  type NodeFetch,
-  installWebAssemblyStreamingCeilings,
-} from '../builtins/fetch-globals.ts';
+export type { NodeFetch } from '../builtins/fetch-globals.ts';
+export { installWebAssemblyStreaming } from '../builtins/wasm-streaming.ts';
 export { installEventLoopKeepalive } from './realm-error-traps.ts';
 export { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';
