@@ -279,6 +279,7 @@ describe('precomputed module analysis', () => {
           vfs.readFileBytesSync(path) === templateBytes ? RECORD : undefined,
       });
       expect(loader.require('/work/sub/a.js', '/work/main.js')).toBe('from file');
+      expect(armed).toBe(false);
     } finally {
       String.prototype.endsWith = origEndsWith;
     }

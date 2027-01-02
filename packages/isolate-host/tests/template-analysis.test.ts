@@ -363,7 +363,7 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
          const endsWith = String.prototype.endsWith;
          let armed = true;
          String.prototype.endsWith = function (s, end) {
-           if (armed && this === '/workspace/sub/package.json') {
+           if (armed && String(this) === '/workspace/sub/package.json') {
              armed = false;
              fs.renameSync(${JSON.stringify(main)}, '/workspace/sub/a.js');
            }
@@ -372,9 +372,9 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
          let r;
          try { r = require('/workspace/sub/a.js'); } catch (e) { r = 'threw ' + e.message.split('\\n')[0]; }
          String.prototype.endsWith = endsWith;
-         console.log(r);`,
+         console.log(r, armed);`,
       );
-      expect(byEndsWith.run).toMatchObject({ exitCode: 0, stdout: 'own\n', stderr: '' });
+      expect(byEndsWith.run).toMatchObject({ exitCode: 0, stdout: 'own false\n', stderr: '' });
       expect(byEndsWith.records).toEqual({ hits: 0, misses: 1 });
     },
     LONG,
