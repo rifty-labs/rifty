@@ -29,6 +29,8 @@ describe('Shell PATH resolution', () => {
       '/tools/bin/tool': NODE_BIN,
       '/proj/node_modules/.bin/tool': NODE_BIN,
     });
+    for (const file of ['/tools/bin/tool', '/proj/node_modules/.bin/tool'])
+      fileSystem.chmodSync(file, 0o755);
     const { calls, execBin } = recording();
     const shell = new Shell({
       cwd: '/proj',
@@ -546,6 +548,9 @@ describe('external npm tools follow the invocation PATH', () => {
     '/usr/local/bin/npx': NODE_BIN,
     '/custom/npx': NODE_BIN,
   });
+  // Programs as installed: `which` names a file with its execute bit.
+  for (const file of ['/p/script', '/usr/local/bin/npx', '/custom/npx'])
+    fileSystem.chmodSync(file, 0o755);
 
   it('which in sh uses the unexported default PATH unless overridden', async () => {
     const shell = new Shell({ cwd: '/p', env: {}, binSh: true, fileSystem, externalNpx: true });

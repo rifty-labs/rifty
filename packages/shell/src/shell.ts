@@ -31,7 +31,7 @@ import { bashCmd, shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
 import { Replaced } from './exec-commands.ts';
-import { type Admitted, DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
+import { type Admitted, lacksInterpreter } from './executable-file.ts';
 import {
   Display,
   type Fds,
@@ -205,11 +205,11 @@ export class Shell {
         previous: (ctx) => ctx.env.OLDPWD ?? this.states.get(ctx)?.vars.get('OLDPWD'),
       },
       this.bash,
-      // `which` projects the same live result used by execution and discovery.
+      // `which`: the live search by the file's mode (`CommandResolver.locate`), not by execution's.
       (n, ctx) =>
         options.program
-          ? this.commandResolver.resolveProgram(n, ctx.cwd, { PATH: DEFAULT_PATH, ...ctx.env })
-          : this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
+          ? this.commandResolver.locate(n, ctx.cwd, ctx.env, { program: true })
+          : this.commandResolver.locate(n, ctx.cwd, this.vars(ctx.env)),
       // `help` is a synopsis of the registered registry, not installed bins.
       () => this.registeredCommandNames(),
     );
@@ -437,12 +437,11 @@ export class Shell {
   /** What `name` is to this command. */
   private find(
     name: string,
-    { state, search, standard }: Pick<Call, 'state' | 'search' | 'standard'>,
+    { state: { cwd }, search, standard }: Pick<Call, 'state' | 'search' | 'standard'>,
     exec = false,
+    bash?: boolean, // command -v's (CommandResolver.locate)
   ): CommandResolution {
-    const found = this.commandResolver.resolve(name, state.cwd, searchOn(search), exec);
-    const own = standard && found.kind === 'file' && found.source === 'bin';
-    return own ? { kind: 'miss', reason: 'bare' } : found;
+    return this.commandResolver.resolve(name, cwd, searchOn(search), { exec, standard, bash });
   }
 
   private host(scope: Scope, syntax?: LineOptions): RunnerHost {
@@ -733,7 +732,7 @@ export class Shell {
           return name;
         if (call.state.functions.has(name)) return name;
         if (bash ? RESERVED_WORDS.has(name) : DASH_KEYWORDS.has(name)) return name;
-        const resolution = this.find(name, call);
+        const resolution = this.find(name, call, false, bash);
         if (resolution.kind === 'miss') return undefined;
         // One it may not start: bash still names what `PATH` holds, dash what a path does.
         if (resolution.kind === 'file' && resolution.denied && bash === name.includes('/'))
