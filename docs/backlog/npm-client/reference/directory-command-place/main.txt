@@ -1,0 +1,12 @@
+link of the user into d itself (../d/none.js), no file there, no script | npm | install 1: exit 0, .bin/a ../d/none.js, node_modules: d | install 2: exit 0, .bin/a none, node_modules: d
+link of the user into d itself (../d/none.js), no file there, no script | rifty install() | install 1: resolves, .bin/a none, node_modules: .bin .package-lock.json d | install 2: resolves, .bin/a none, node_modules: .bin .package-lock.json d
+link of the user into d itself (../d/none.js), no file there, d has prepare | npm | install 1: exit 0, .bin/a ../d/none.js, node_modules: d | install 2: exit 0, .bin/a none, node_modules: d
+link of the user into d itself (../d/none.js), no file there, d has prepare | rifty install() | install 1: resolves, .bin/a none, node_modules: .bin .package-lock.json d | install 2: resolves, .bin/a none, node_modules: .bin .package-lock.json d
+link of the user past d (../nowhere), no file there, no script | npm | install 1: exit 0, .bin/a ../nowhere, node_modules: d | install 2: exit 0, .bin/a none, node_modules: d
+link of the user past d (../nowhere), no file there, no script | rifty install() | install 1: resolves, .bin/a ../nowhere, node_modules: .bin .package-lock.json d | install 2: resolves, .bin/a ../nowhere, node_modules: .bin .package-lock.json d
+link of the user past d (../nowhere), no file there, d has prepare | npm | install 1: exit 0, .bin/a ../nowhere, node_modules: d | install 2: exit 0, .bin/a none, node_modules: d
+link of the user past d (../nowhere), no file there, d has prepare | rifty install() | install 1: resolves, .bin/a ../nowhere, node_modules: .bin .package-lock.json d | install 2: resolves, .bin/a ../nowhere, node_modules: .bin .package-lock.json d
+file of the user, d has cli.js and a postinstall that exits 3 | npm | install 1: exit 3, .bin/a ../d/cli.js, node_modules: d, npm error code 3
+file of the user, d has cli.js and a postinstall that exits 3 | rifty terminal coi | install 1: exit 3, .bin/a mine, node_modules: empty, npm error code 3
+file of the user, d has cli.js and a postinstall that exits 3 | rifty terminal no-coi | install 1: exit 3, .bin/a mine, node_modules: empty, npm error code 3
+file of the user, d has cli.js and a postinstall that exits 3 | rifty install() | install 1: rejects command failed: sh -c exit 3 (in /w/libs/d), .bin/a mine, node_modules: .bin

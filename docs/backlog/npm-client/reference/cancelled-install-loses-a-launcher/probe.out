@@ -1,0 +1,49 @@
+node v24.16.0
+
+fails-preinstall, cancelled in a script, npm
+  before     exit 0, tool: zz-tool
+  cancelled  exit 1, tool: zz-tool
+  the same install again    exit 0, tool: none, lock has the optional package
+  or without the optional   exit 0, tool: zz-tool
+
+fails-preinstall, cancelled in a script, rifty
+  before     done, tool: zz-tool
+  cancelled  rejected (^C), tool: zz-tool
+  the same install again    done, tool: none, lock has the optional package
+  or without the optional   done, tool: zz-tool
+
+fails-preinstall, cancelled before the lock, npm
+  before     exit 0, tool: zz-tool
+  cancelled  exit 1, tool: none
+  the same install again    exit 0, tool: none, lock has the optional package
+  or without the optional   exit 0, tool: zz-tool
+
+fails-preinstall, cancelled before the lock, rifty
+  before     done, tool: zz-tool
+  cancelled  rejected (^C), tool: none
+  the same install again    done, tool: none, lock has the optional package
+  or without the optional   done, tool: zz-tool
+
+fails-postinstall, cancelled in a script, npm
+  before     exit 0, tool: zz-tool
+  cancelled  exit 1, tool: aa-tool
+  the same install again    exit 0, tool: none, lock has the optional package
+  or without the optional   exit 0, tool: zz-tool
+
+fails-postinstall, cancelled in a script, rifty
+  before     done, tool: zz-tool
+  cancelled  rejected (^C), tool: zz-tool
+  the same install again    done, tool: none, lock has the optional package
+  or without the optional   done, tool: zz-tool
+
+fails-postinstall, cancelled before the lock, npm
+  before     exit 0, tool: zz-tool
+  cancelled  exit 1, tool: none
+  the same install again    exit 0, tool: none, lock has the optional package
+  or without the optional   exit 0, tool: zz-tool
+
+fails-postinstall, cancelled before the lock, rifty
+  before     done, tool: zz-tool
+  cancelled  rejected (^C), tool: zz-tool
+  the same install again    done, tool: none, lock has the optional package
+  or without the optional   done, tool: zz-tool
