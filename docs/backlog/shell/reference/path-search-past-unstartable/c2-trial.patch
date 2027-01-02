@@ -1,0 +1,93 @@
+diff --git a/packages/shell/src/command-resolver.ts b/packages/shell/src/command-resolver.ts
+index 6d25a773f7..cf101e6423 100644
+--- a/packages/shell/src/command-resolver.ts
++++ b/packages/shell/src/command-resolver.ts
+@@ -23,6 +23,7 @@ import {
+ } from './command-names.ts';
+ import {
+   deniedBash,
++  deniedInterpreter,
+   executable,
+   lacksInterpreter,
+   pathDirectories,
+@@ -133,7 +134,7 @@ export class CommandResolver {
+     for (const spelled of spellings(name, env.PATH ?? '')) {
+       const reached = reach(fs, cwd, spelled);
+       if (reached.kind === 'file') {
+-        if (deniedBash(fs, reached))
++        if (deniedBash(fs, reached) || (!this.bash && deniedInterpreter(fs, cwd, reached.path)))
+           denied ??= { kind: 'file', path: reached.path, spelled, source: 'path', denied: true };
+         else if (
+           (this.bash && executable(reached.stat ?? {})) ||
+diff --git a/packages/shell/src/commands/env.ts b/packages/shell/src/commands/env.ts
+index 3489310b25..f4049d60c0 100644
+--- a/packages/shell/src/commands/env.ts
++++ b/packages/shell/src/commands/env.ts
+@@ -11,6 +11,7 @@ import { SHELL_RUN_PROGRAM_NAMES } from '../command-names.ts';
+ import {
+   DEFAULT_PATH,
+   deniedBash,
++  deniedInterpreter,
+   envMissMessage,
+   lacksInterpreter,
+   programDirName,
+@@ -76,7 +77,7 @@ export function findProgram(
+   for (const spelled of spellings(name, ctx.env.PATH ?? DEFAULT_PATH)) {
+     const reached = reach(fs, ctx.cwd, spelled);
+     if (reached.kind === 'file') {
+-      if (deniedBash(fs, reached)) denied = true;
++      if (deniedBash(fs, reached) || deniedInterpreter(fs, ctx.cwd, reached.path)) denied = true;
+       else if (!lacksInterpreter(fs, reached.path)) return file(reached.path, spelled);
+     } else if (reached.kind !== 'missing') {
+       // execvp's EACCES: remembered, the search goes on; it shadows the dir's program.
+diff --git a/packages/shell/src/executable-file.ts b/packages/shell/src/executable-file.ts
+index 9505ec5a96..a207464791 100644
+--- a/packages/shell/src/executable-file.ts
++++ b/packages/shell/src/executable-file.ts
+@@ -285,6 +285,21 @@ export function lacksInterpreter(fs: FsSync, path: string): boolean {
+   }
+ }
+ 
++/** TRIAL: its absent-to-execve interpreter is there but no program (a directory, no execute bit): EACCES. */
++export function deniedInterpreter(fs: FsSync, cwd: string, path: string): boolean {
++  let kind;
++  try {
++    kind = classifyExecutable(fs.readFileBytesSync(path));
++  } catch (error) {
++    if (error instanceof NotImplementedError) return false;
++    throw error;
++  }
++  if (kind.kind !== 'bad-interpreter') return false;
++  const there = reach(fs, cwd, kind.interpreter);
++  if (there.kind === 'missing') return false;
++  return !(there.kind === 'file' && executable(there.stat ?? {}));
++}
++
+ /** GNU env's report of a program it cannot run (a name with whitespace gets a hint). */
+ export function envMissMessage(program: string, denied = false, env = '/usr/bin/env'): string {
+   const hint = /[ \t\n\v\f\r]/u.test(program)
+diff --git a/packages/shell/src/shell.ts b/packages/shell/src/shell.ts
+index d338bdd8e1..971d9821d6 100644
+--- a/packages/shell/src/shell.ts
++++ b/packages/shell/src/shell.ts
+@@ -31,7 +31,7 @@ import { bashCmd, shCmd, shFileHere } from './commands/sh.ts';
+ import { timeoutCmd } from './commands/timeout.ts';
+ import { xargsCmd } from './commands/xargs.ts';
+ import { Replaced } from './exec-commands.ts';
+-import { type Admitted, DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
++import { type Admitted, DEFAULT_PATH, deniedInterpreter, lacksInterpreter } from './executable-file.ts';
+ import {
+   Display,
+   type Fds,
+@@ -766,7 +766,10 @@ export class Shell {
+     if (found.kind !== 'file' || (dash && (found.denied || lacksInterpreter(fs, found.path)))) {
+       if (!exec && isMissingBuiltin(cmd, !dash))
+         throw new NotImplementedError('shell.builtin', cmd);
+-      const denied = found.kind === 'file' && found.denied ? 'directory' : 'bare';
++      const denied =
++        found.kind === 'file' && (found.denied || deniedInterpreter(fs, state.cwd, found.path))
++          ? 'directory'
++          : 'bare';
+       const reason = found.kind === 'miss' ? found.reason : denied;
+       return reportMiss(call, reason, dash, exec, () =>
+         this.bashStart ? [] : this.commandResolver.names(state.cwd),

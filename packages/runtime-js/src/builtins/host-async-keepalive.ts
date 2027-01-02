@@ -8,7 +8,7 @@ import {
   loopbackWebSocket,
   realmRecord,
 } from '@riftydev/io';
-import { captureHostWebSocket } from '@riftydev/io/internal';
+import { type HostWebSocket, type SocketHold, captureHostWebSocket } from '@riftydev/io/internal';
 import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { URLConstructor } from '../internal/posix-file-url.ts';
@@ -164,6 +164,46 @@ function hostChannel(Native: typeof BroadcastChannel): typeof BroadcastChannel {
   };
 }
 
+/**
+ * rifty's own sockets (an outside upgrade): not the guest wrapper's hold but each its own `hold`, which
+ * its owner turns as Node's socket (`ref`/`unref`, its end); closed at the guest's death, ended at close.
+ */
+function hostSocket(
+  Native: typeof WebSocket,
+  listen: typeof EventTarget.prototype.addEventListener,
+): HostWebSocket {
+  return class WebSocket extends Native {
+    readonly hold: SocketHold;
+    constructor(url: string, protocols: string[]) {
+      assertGuestAlive();
+      super(url, protocols);
+      let held = true;
+      let ended = false;
+      const toggle = (to: boolean): void => {
+        if (ended || held === to) return;
+        held = to;
+        if (to) keepaliveRef('TCPSocketWrap');
+        else keepaliveUnref('TCPSocketWrap');
+      };
+      const end = (): void => {
+        toggle(false);
+        ended = true;
+      };
+      const closed = atGuestDeath(() => {
+        this.close();
+        end(); // a server that reads nothing sends no `close`
+      });
+      this.hold = { ref: () => toggle(true), unref: () => toggle(false), end };
+      const gone = (): void => {
+        closed();
+        end();
+      };
+      reflectApply(listen, this, ['close', gone, { once: true }]);
+      keepaliveRef('TCPSocketWrap');
+    }
+  };
+}
+
 /** By `fetch`'s rule; what is no URL is the class's to refuse. */
 function namesProject(url: string): boolean {
   try {
@@ -207,6 +247,8 @@ function installWebSocketKeepalive(target: HostAsyncTarget): void {
   const readyState = Object.getOwnPropertyDescriptor(target.WebSocket.prototype, 'readyState')
     ?.get as AnyFunction;
   serveNodeSockets(target.WebSocket.prototype);
+  if ((target as object) === globalThis)
+    captureHostWebSocket(hostSocket(target.WebSocket, addEventListener));
   wrapConstructor(target, 'WebSocket', (original, args, newTarget) => {
     assertGuestAlive();
     if (args.length) {
@@ -238,7 +280,6 @@ function installWebSocketKeepalive(target: HostAsyncTarget): void {
     keepaliveRef('TCPSocketWrap');
     return socket;
   });
-  if ((target as object) === globalThis) captureHostWebSocket();
 }
 
 /**

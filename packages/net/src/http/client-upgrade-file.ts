@@ -7,6 +7,7 @@ import type * as io from '@riftydev/io';
 import type * as internal from '@riftydev/io/internal';
 import type * as webClasses from '@riftydev/io/internal/web-classes';
 import type * as realmLife from '../cross-realm/realm-life.ts';
+import type * as registrations from '../port-registrations.ts';
 import type * as registry from '../registry.ts';
 import type * as channel from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
@@ -37,6 +38,7 @@ export interface UpgradeBindings {
   readonly holdRealm: typeof realmLife.holdRealm;
   readonly onRealmDeath: typeof realmLife.onRealmDeath;
   readonly LoopHandle: typeof registry.LoopHandle;
+  readonly outsideSockets: typeof registrations.outsideSockets;
   readonly channelNameFor: typeof channel.channelNameFor;
   readonly portChannelNameFor: typeof channel.portChannelNameFor;
   readonly connResetException: typeof connection.connResetException;
@@ -79,6 +81,7 @@ export function clientUpgrades({
   holdRealm,
   onRealmDeath,
   LoopHandle,
+  outsideSockets,
   channelNameFor,
   portChannelNameFor,
   connResetException,
@@ -329,11 +332,19 @@ export function clientUpgrades({
         }
       }
     };
-    const socket = new WebSocketClientSocket({ cid, sendBridgeFrame: sendNative });
+    // The socket's hold, not the browser's socket's life: that one may wait for a server that reads nothing.
+    const handle = native.hold;
+    const socket = new WebSocketClientSocket({
+      cid,
+      handle,
+      sendBridgeFrame: sendNative,
+    });
 
     const cleanup = (): void => {
       if (closed) return;
       closed = true;
+      outsideSockets.delete(cleanup);
+      handle?.end();
       native.removeEventListener('open', onOpen);
       native.removeEventListener('message', onMessage);
       native.removeEventListener('close', onClose);
@@ -392,6 +403,7 @@ export function clientUpgrades({
     native.addEventListener('close', onClose);
     native.addEventListener('error', onError);
     socket.once('close', cleanup);
+    outsideSockets.add(cleanup);
     return { socket, cleanup };
   }
 

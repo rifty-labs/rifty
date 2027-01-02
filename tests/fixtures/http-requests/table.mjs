@@ -40,7 +40,18 @@ const errorOf = ({ name, code, message }) =>
 
 async function ask(
   name,
-  { act, limit = 2_000, onContinue, body, write, parts, flushed, held, ...options } = {},
+  {
+    act,
+    limit = 2_000,
+    onContinue,
+    onInformation,
+    body,
+    write,
+    parts,
+    flushed,
+    held,
+    ...options
+  } = {},
 ) {
   if (outside && !/^(path|method|body|status|expect)/.test(name)) return;
   const told = await new Promise((done) => {
@@ -78,17 +89,19 @@ async function ask(
           over([...parts, JSON.stringify(text), trailers].filter(Boolean).join(' '));
         });
       });
-      req.on('information', ({ statusCode, headers: { location = '' } }) =>
-        notes.push(`information ${statusCode} ${location}`.trim()),
-      );
+      req.on('information', ({ statusCode, headers: { location = '' } }) => {
+        notes.push(`information ${statusCode} ${location}`.trim());
+        if (onInformation && statusCode === 100) req.end(body);
+      });
       req.on('upgrade', (res, socket) => {
         socket.destroy();
         over(`upgrade ${res.statusCode}`);
       });
-      req.on('continue', () => {
-        notes.push('continue');
-        if (onContinue) req.end(body);
-      });
+      if (!onInformation)
+        req.on('continue', () => {
+          notes.push('continue');
+          if (onContinue) req.end(body);
+        });
       req.on('connect', (res, socket, head) => {
         socket.destroy();
         over(`connect ${res.statusCode} ${head}`);
@@ -103,7 +116,7 @@ async function ask(
       if (parts) {
         req.write(parts[0]);
         setTimeout(() => req.end(parts[1]), 50);
-      } else if (!onContinue) req.end(write ? undefined : body);
+      } else if (!onContinue && !onInformation) req.end(write ? undefined : body);
     } catch (error) {
       over(`throws ${errorOf(error)}`);
     }
@@ -165,6 +178,11 @@ await ask('frame no defaults', { method: 'POST', ...bare, body: 'body' });
 // Outside, what the browser never tells is refused after 10 s.
 const expect = { method: 'POST', body: 'body', limit: outside ? 15_000 : 2_000 };
 await ask('expect', { ...expect, headers: { Expect: '100-continue' }, onContinue: true });
+await ask('expect information', {
+  ...expect,
+  headers: { Expect: '100-continue' },
+  onInformation: true,
+});
 await ask('expect goes on', { ...expect, headers: { Expect: '100-continue' } });
 await ask('answer expect other', { ...expect, headers: { Expect: 'tea' } });
 await ask('header trailer', {

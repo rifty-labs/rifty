@@ -1,8 +1,10 @@
 /**
- * Same-entry and into-subtree semantics for `cp` and `mv`, against live GNU bash 5.2 / coreutils
- * 9.4 (`LC_ALL=C`, each cell in a fresh temp dir): exit status, stdout, stderr, and the tree
- * afterwards (link targets, file contents, permission modes). Cells rifty answers otherwise are
- * declared with rifty's row and the owning backlog item: pinned both ways, a fix reds its row.
+ * Same-entry and into-subtree semantics for `cp` and `mv`, against GNU bash 5.3.9 / coreutils 9.4
+ * as recorded (`fixtures/cp-mv-same-entry/linux.json`; live where the row's tools are those
+ * versions, `_gnu-recorded.ts`; `LC_ALL=C`, each cell in a fresh temp dir): exit status, stdout,
+ * stderr, and the tree afterwards (link targets, file contents, permission modes). Cells rifty
+ * answers otherwise are declared with rifty's row and the owning backlog item: pinned both ways, a
+ * fix reds its row.
  *
  *   /t/d[750]/  d/a[644]="da"  d/lf@../f  d/sub[755]/  d/sub/x[644]="x"
  *   /t/dangling@nope  /t/f[640]="f"  /t/g[644]="g"  /t/l@f  /t/l2@f  /t/l3@l
@@ -29,6 +31,7 @@ import type { VfsMutationIntent } from '@riftydev/vfs';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
+import { gnuRecorded } from './_gnu-recorded.ts';
 
 const CELLS = [
   // File onto itself
@@ -642,7 +645,16 @@ function dump(
   return out.join(' ');
 }
 
-function linux(command: string): Row {
+/** GNU bash/coreutils rows, live or recorded (`_gnu-recorded.ts`). */
+// `cp` into itself: what it copied before the error follows readdir order, another on each run.
+const reference = gnuRecorded<Row>('cp-mv-same-entry', (row) =>
+  /cannot copy a directory, .*, into itself, /u.test(row.stderr)
+    ? { exit: row.exit, stderr: row.stderr }
+    : row,
+);
+const linux = (command: string): Row => reference.row(command, () => liveLinux(command));
+
+function liveLinux(command: string): Row {
   const outer = mkdtempSync(join(tmpdir(), 'same-entry-'));
   const dir = join(outer, 't');
   try {
@@ -752,7 +764,7 @@ async function rifty(
   return { exit: got.exitCode, stdout: got.stdout, stderr: got.stderr, tree };
 }
 
-describe('cp/mv same-entry and into-subtree: rifty sh as live GNU bash/coreutils, or declared', () => {
+describe(`cp/mv same-entry and into-subtree: rifty sh as GNU ${reference.named}, or declared`, () => {
   for (const command of CELLS) {
     it(command, async () => {
       const gnu = linux(command);
@@ -917,7 +929,10 @@ type CustomTreeSpec = Readonly<
   Record<string, readonly ['d', number] | readonly ['f', string, number] | readonly ['l', string]>
 >;
 
-function runLinuxCustom(command: string, spec: CustomTreeSpec): Row {
+const runLinuxCustom = (command: string, spec: CustomTreeSpec): Row =>
+  reference.row(command, () => liveCustom(command, spec), JSON.stringify(spec));
+
+function liveCustom(command: string, spec: CustomTreeSpec): Row {
   const outer = mkdtempSync(join(tmpdir(), 'same-entry-custom-'));
   const dir = join(outer, 't');
   try {
@@ -1393,7 +1408,7 @@ describe('intent-equals-mutated property: every mutated entry is covered by decl
   }
 });
 
-describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned against live GNU)', () => {
+describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned against GNU)', () => {
   const PLAN_GAP_SPEC: CustomTreeSpec = {
     D: ['d', 0o755],
     'D/f': ['f', 'old', 0o600],
@@ -1500,7 +1515,7 @@ describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned ag
   }
 });
 
-describe('multi-operand continuation on refusal: first, middle, and last (live GNU tree + exit)', () => {
+describe('multi-operand continuation on refusal: first, middle, and last (GNU tree + exit)', () => {
   for (const command of ['cp a z e', 'mv a z e']) {
     it(`${command} does not yield between synchronous operands`, async () => {
       const fs = seedCustom({ a: ['f', 'A', 0o644], z: ['f', 'Z', 0o644], e: ['d', 0o755] });
@@ -1614,7 +1629,7 @@ describe('fault: -n re-evaluates inside apply after async mutationGuard wait', (
   }
 });
 
-describe('symlink-to-self replacement and destination directory target_dirfd pinning (live GNU)', () => {
+describe('symlink-to-self replacement and destination directory target_dirfd pinning (GNU)', () => {
   const SELF_LINK_SPEC: CustomTreeSpec = {
     D: ['d', 0o755],
     'D/f': ['f', 'Df', 0o644],
@@ -1646,7 +1661,7 @@ describe('symlink-to-self replacement and destination directory target_dirfd pin
   }
 });
 
-describe('slashed source links after expansion, against live GNU', () => {
+describe('slashed source links after expansion, against GNU', () => {
   const source: CustomTreeSpec = {
     d: ['d', 0o750],
     'd/g': ['f', 'G', 0o644],
@@ -1743,7 +1758,9 @@ describe('generated dimension: symlink to ., parent (..), and sibling dir (with/
     mkl('../sib', `${w}/q/psib`);
   };
 
-  const runLinuxJail = (command: string): Row => {
+  const runLinuxJail = (command: string): Row =>
+    reference.row(command, () => liveJail(command), 'jail');
+  const liveJail = (command: string): Row => {
     const outer = mkdtempSync(join(tmpdir(), 'same-entry-jail-'));
     try {
       seedJail(

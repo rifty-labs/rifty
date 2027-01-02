@@ -24,7 +24,7 @@ import { Socket, replaced } from './http/socket.ts';
 import { theirSocket } from './http/their-socket.ts';
 import https, { exchangeHttps } from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
-import { handleNames, registrations, startProgram } from './port-registrations.ts';
+import { handleNames, outsideSockets, registrations, startProgram } from './port-registrations.ts';
 import {
   type PortRegistrationOwner,
   bindPortRegistrationOwner,
@@ -188,7 +188,7 @@ export function createNetBuiltinOverrides(
  * What the realm had open or was binding before it is not the program's.
  */
 export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): void } {
-  const before = new Set([...openHandles(), ...claimedHandlers()]);
+  const before = new Set([...openHandles(), ...claimedHandlers(), ...outsideSockets]);
   startProgram(before);
   return {
     holdLoop: () => portsHoldLoop(before),
@@ -200,6 +200,7 @@ export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): 
 
 function endNet(before: ReadonlySet<unknown>): boolean {
   endSockets();
+  for (const end of outsideSockets) if (!before.has(end)) end();
   const asked = dropClaims(before);
   for (const [port, { handler }] of registrations) {
     if (before.has(handler)) continue;

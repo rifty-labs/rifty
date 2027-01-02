@@ -341,7 +341,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   copyFileSync(src: string, dst: string): void {
     const source = normalizeOwnerPath(src);
     const target = normalizeOwnerPath(dst);
-    this.#claimGuard.assertWrites([source, target]);
+    this.#claimGuard.assertCopy(source, target);
     this.#assertRevisionAvailable();
     this.#fs.copyFileSync(source, target);
     this.#recordMutation([target], [], [], [], [target]);
