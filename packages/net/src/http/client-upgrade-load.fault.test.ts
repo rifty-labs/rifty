@@ -1,6 +1,6 @@
 /** `client-upgrade-file.ts` comes over the network with the first handshake: late, or not at all. */
 import type { AddressInfo } from 'node:net';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 const HEADERS = {
   Connection: 'Upgrade',
@@ -9,9 +9,22 @@ const HEADERS = {
   'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
 };
 
+/** A row's mock factories. */
+const factories: Promise<unknown>[] = [];
+// A row ends once its factories and imports are: Vitest caches a file where its factory ends, a late
+// one in the next row, whose own factory is then never asked.
+afterEach(async () => {
+  await Promise.allSettled(factories.splice(0));
+  await vi.dynamicImportSettled();
+});
+
 async function serverOver(file: (real: () => Promise<object>) => Promise<object>) {
   vi.resetModules();
-  vi.doMock('./client-upgrade-file.ts', (real) => file(real as () => Promise<object>));
+  vi.doMock('./client-upgrade-file.ts', (real) => {
+    const made = file(real as () => Promise<object>);
+    factories.push(made);
+    return made;
+  });
   const http = (await import('../http.ts')).default;
   const server = http.createServer();
   const heard: string[] = [];
