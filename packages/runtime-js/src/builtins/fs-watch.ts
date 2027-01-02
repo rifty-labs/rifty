@@ -11,7 +11,13 @@
  */
 
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
-import { asyncContext, clearInterval, runInFrame, setInterval } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  clearInterval,
+  runInFrame,
+  setInterval,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { basename, joinPath, writeCount } from '@riftydev/vfs/internal';
 import { name } from '../internal/event-loop-keepalive.ts';
 import { noCoiOwnerUnanswered } from '../ipc/owner-unanswered.ts';
@@ -476,9 +482,15 @@ export function watch(
   // …then a missing target is ENOENT/watch (valid-encoding requests included)…
   let own: FileSnapshot;
   try {
-    target = followedPath(path);
-    own = snapshotOf(syncMirror().statSync(target));
+    const look = () => {
+      target = followedPath(path);
+      return snapshotOf(syncMirror().statSync(target));
+    };
+    // No answer (without isolation: owner busy 30 s) → asked once more, as `watchFile`'s first stat.
+    own = answered(look) ?? look();
   } catch (err) {
+    // None again: no "missing" — the transport's error, never a watcher that tells nothing.
+    if (noCoiOwnerUnanswered(err)) throw err;
     // On Linux Node's own recursive watcher takes a missing target unless told not to throw.
     if (opts.recursive) {
       const at = resolve(pathToString(path));
@@ -609,9 +621,10 @@ function assertWatchFileOptions(opts: WatchFileOptions): void {
 interface PollEntry {
   timer: ReturnType<typeof setInterval>;
   listeners: PollListener[];
+  /** The last stat of the file while it existed (zeros before): every call's `prev` (libuv fs-poll). */
   last: FileSnapshot;
-  /** Node ENOENT contract: a missing-at-start target gets ONE zeroed listener call. */
-  notifyMissingOnce: boolean;
+  /** The last call said "missing": none again until the file is back (libuv: one call per error). */
+  missing: boolean;
   bigint: boolean;
 }
 
@@ -694,6 +707,10 @@ export function watchFile(
   // 30 s) → asked once more; none again → the transport's error, as `statSync`.
   const initial = answered(() => snapshotFile(target)) ?? snapshotFile(target);
   const unwritten = writesSince();
+  const tell = (curr: FileSnapshot, prev: FileSnapshot) => {
+    for (const { callback } of entry.listeners.slice())
+      callback(toStats(curr, entry.bigint), toStats(prev, entry.bigint));
+  };
   const entry: PollEntry = {
     timer: setInterval(() => {
       const looked = unwritten();
@@ -702,18 +719,21 @@ export function watchFile(
       if (!next) return;
       looked();
       const prev = entry.last;
-      // Missing at watchFile() time and still missing: Node invokes the
-      // listener ONCE with all fields zeroed (curr === prev === zeros).
-      const missing = entry.notifyMissingOnce && !next.exists;
-      entry.notifyMissingOnce = false;
-      entry.last = next;
-      if (!missing && !snapshotChanged(prev, next)) return;
-      for (const { callback } of entry.listeners.slice())
-        callback(toStats(next, entry.bigint), toStats(prev, entry.bigint));
+      if (!next.exists) {
+        // Gone (or missing from the start): one zeroed `curr`, `prev` the file as it last was.
+        if (entry.missing) return;
+        entry.missing = true;
+      } else {
+        const back = entry.missing;
+        entry.missing = false;
+        entry.last = next;
+        if (!back && !snapshotChanged(prev, next)) return;
+      }
+      tell(next, prev);
     }, interval),
     listeners: [],
     last: initial,
-    notifyMissingOnce: !initial.exists,
+    missing: false,
     bigint: opts.bigint === true,
   };
   if (opts.persistent === false) {
@@ -722,6 +742,13 @@ export function watchFile(
   nameTimer(entry.timer, 'StatWatcher');
   pollers.set(target, entry);
   addPollListener(target, entry, cb);
+  // Missing at the first stat: Node's zeroed call comes after it, not at the first interval.
+  if (!initial.exists)
+    setTimeout(() => {
+      if (pollers.get(target) !== entry || entry.missing) return;
+      entry.missing = true;
+      tell(initial, initial);
+    }, 0);
 }
 
 /**
