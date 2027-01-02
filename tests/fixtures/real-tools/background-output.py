@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix="rifty-bg-output-") as cwd:
         os.execvpe("bash", ["bash", "--norc", "--noprofile", "-i"], env)
     seen = ""
 
-    def read(until, limit):
+    def read(until, limit=15):
         global seen
         end = time.time() + limit
         while time.time() < end and not until():
@@ -21,22 +21,23 @@ with tempfile.TemporaryDirectory(prefix="rifty-bg-output-") as cwd:
 
     prompts = lambda: seen.count("\n$ ") + seen.startswith("$ ")
 
-    def line(text, key):
-        was = prompts()
+    def line(text, step):
+        was, at = prompts(), len(seen)
         os.write(fd, text.encode() + b"\r")
-        if key is not None:
-            read(lambda: False, key)
-            os.write(fd, b"\x03")
-        read(lambda: prompts() > was, 15)
+        if step:
+            read(lambda: step["after"] in seen[at:])
+            os.write(fd, step["key"].encode())
+        read(lambda: prompts() > was)
 
-    read(lambda: prompts() > 0, 5)
-    t0 = time.time()
+    read(lambda: prompts() > 0)
     for job in cell["jobs"]:
-        line(job, cell.get("jobKey"))
+        line(job, cell.get("jobStep"))
     marks = [len(seen)]
-    line(cell["next"], cell.get("key"))
+    line(cell["next"], cell.get("nextStep"))
     marks.append(len(seen))
-    read(lambda: False, max(0.3, cell["watch"] - (time.time() - t0)))
+    if cell.get("goAfter"):
+        open(os.path.join(cwd, "go"), "w").close()
+        read(lambda: cell["last"] in seen)
     os.write(fd, b"exit\rexit\r")
     try:
         read(lambda: False, 0.3)

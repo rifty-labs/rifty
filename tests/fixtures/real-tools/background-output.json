@@ -4,41 +4,42 @@
   },
   "answers": {
     "prints during the next line | stdout | one job": ["JOB_A1 while", "NEXT_1 while"],
+    "prints after the next line | stdout | one job": ["NEXT_1 while", "JOB_A1 after"],
+    "prints after an empty Enter | stdout | one job": ["JOB_A1 after"],
+    "prints under `wait` | stdout | one job": ["JOB_A1 while"],
     "prints during the next line | stdout | two jobs at once": [
       "JOB_A1 while",
       "JOB_B1 while",
       "NEXT_1 while"
     ],
-    "prints during the next line | stderr | one job": ["JOB_A1 while", "NEXT_1 while"],
-    "prints during the next line | stderr | two jobs at once": [
-      "JOB_A1 while",
-      "JOB_B1 while",
-      "NEXT_1 while"
-    ],
-    "prints after the next line | stdout | one job": ["NEXT_1 while", "JOB_A1 after"],
     "prints after the next line | stdout | two jobs at once": [
       "NEXT_1 while",
       "JOB_A1 after",
       "JOB_B1 after"
     ],
+    "prints after an empty Enter | stdout | two jobs at once": ["JOB_A1 after", "JOB_B1 after"],
+    "prints under `wait` | stdout | two jobs at once": ["JOB_A1 while", "JOB_B1 while"],
+    "prints during the next line | stderr | one job": ["JOB_A1 while", "NEXT_1 while"],
     "prints after the next line | stderr | one job": ["NEXT_1 while", "JOB_A1 after"],
+    "prints after an empty Enter | stderr | one job": ["JOB_A1 after"],
+    "prints under `wait` | stderr | one job": ["JOB_A1 while"],
+    "prints during the next line | stderr | two jobs at once": [
+      "JOB_A1 while",
+      "JOB_B1 while",
+      "NEXT_1 while"
+    ],
     "prints after the next line | stderr | two jobs at once": [
       "NEXT_1 while",
       "JOB_A1 after",
       "JOB_B1 after"
     ],
-    "prints after an empty Enter | stdout | one job": ["JOB_A1 after"],
-    "prints after an empty Enter | stdout | two jobs at once": ["JOB_A1 after", "JOB_B1 after"],
-    "prints after an empty Enter | stderr | one job": ["JOB_A1 after"],
     "prints after an empty Enter | stderr | two jobs at once": ["JOB_A1 after", "JOB_B1 after"],
-    "prints under `wait` | stdout | one job": ["JOB_A1 while"],
-    "prints under `wait` | stdout | two jobs at once": ["JOB_A1 while", "JOB_B1 while"],
-    "prints under `wait` | stderr | one job": ["JOB_A1 while"],
     "prints under `wait` | stderr | two jobs at once": ["JOB_A1 while", "JOB_B1 while"],
     "prints after Ctrl+C of the next line | stdout | one job": ["JOB_A1 after"],
     "its own line ended by Ctrl+C, prints after the next line | stdout | one job": [
       "NEXT_1 while",
       "JOB_A1 after"
-    ]
+    ],
+    "a tab rubbed out after what a job printed on the row": ["a\tb\b \b\b"]
   }
 }
