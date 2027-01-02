@@ -45,20 +45,22 @@ git 2.53 on a garbage or empty ref: `log` → `fatal: your current branch appear
 
 ## Since H61
 
-The starter commit commits only what a starter leaves (no HEAD yet, or HEAD on a branch that never
-got a ref, beside no commit but its own; `packages/workbench/src/glue/git-initial-baseline.contract.test.ts`).
-Closed: rows 1 and 2 beside commits of the user's — no new root, no index dropped, the project
-opens (a broken ref or HEAD is left even beside the starter commit alone); row 3 with commits of the
-user's — the baseline stops before `status()`, the project opens and Source Control names the
-refusal (H60; browser row in `tests/e2e/starter-commit-keeps-broken-branch.spec.ts`). Left: row 3
-beside no commit but the starter's own (the user removed the ref of a starter and broke the config):
-index dropped, project closed; and the link-loop row as above. A branch without commits beside no
-commit but the starter's own is still committed (declared:
-`starter-commit-user-repository-without-commits.md`).
+The starter commit commits only what a starter leaves: no HEAD yet or HEAD on a branch, no branch
+ref, no object of others (`packages/workbench/src/glue/git-initial-baseline.contract.test.ts`; "stops
+there" = returns before the index, no error). By row:
+
+- 1 and 2: stops there. Left: a removed ref beside the starter commit alone is still committed
+  (declared: `starter-commit-user-repository-without-commits.md`).
+- 3: stops there beside commits of the user's; the project opens and Source Control shows git's refusal
+  (H60; browser row in `tests/e2e/starter-commit-keeps-broken-branch.spec.ts`). Left: beside no commit
+  but the starter's own (ref of a starter removed, `config` broken) index dropped, project closed.
+- 4: a loop in `HEAD` or `.git` and every `.git` file: stops there. Left: a loop in the branch ref,
+  `refs` or `packed-refs`, as in the table.
 
 ## Question
 
 What the baseline does when git refuses the repository at open beside no commit but its own: fail
-the open (today), skip the baseline and leave the project open, or something else; and, separately, whether a failing disk (ADR-0357's exact `VfsError`
+the open (today), skip the baseline and leave the project open, or something else; the same for a
+link loop under the branch ref; and, separately, whether a failing disk (ADR-0357's exact `VfsError`
 with a storage code, which still fails the open for the panel after H60) keeps failing it here. Dedup: no item on the starter baseline at open (searched `ensureStarterInitialCommit`,
 `unborn`, `initial commit` in `docs/backlog/`, traps, §Declined).

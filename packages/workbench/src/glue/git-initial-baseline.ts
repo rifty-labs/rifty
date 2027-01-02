@@ -4,7 +4,7 @@ import {
   isGitNotFound,
   requireSupportedStatusEntries,
 } from '@riftydev/git';
-import type { FsSync } from '@riftydev/vfs';
+import { type FsSync, VfsError } from '@riftydev/vfs';
 import { projectGit, projectHome } from './project-git.ts';
 
 const INITIAL_COMMIT_MESSAGE = 'Initial commit';
@@ -62,6 +62,15 @@ function isRiftyInitialIdentity(identity: GitIdentity): boolean {
   );
 }
 
+function isStarterCommit(commit: LogEntry): boolean {
+  return (
+    commit.parents.length === 0 &&
+    commit.message.trim() === INITIAL_COMMIT_MESSAGE &&
+    isRiftyInitialIdentity(commit.author) &&
+    isRiftyInitialIdentity(commit.committer)
+  );
+}
+
 async function matchingRiftyInitialCommit(
   g: ReturnType<typeof projectGit>,
   expectedOid: string,
@@ -72,10 +81,7 @@ async function matchingRiftyInitialCommit(
     log.length !== 1 ||
     commit === undefined ||
     commit.oid !== expectedOid ||
-    commit.parents.length !== 0 ||
-    commit.message.trim() !== INITIAL_COMMIT_MESSAGE ||
-    !isRiftyInitialIdentity(commit.author) ||
-    !isRiftyInitialIdentity(commit.committer)
+    !isStarterCommit(commit)
   ) {
     return null;
   }
@@ -98,57 +104,61 @@ async function generatedBaselineBlobOid(
   return entry.oid;
 }
 
-function isStarterCommit(commit: LogEntry): boolean {
-  return (
-    commit.parents.length === 0 &&
-    commit.message.trim() === INITIAL_COMMIT_MESSAGE &&
-    isRiftyInitialIdentity(commit.author) &&
-    isRiftyInitialIdentity(commit.committer)
-  );
-}
-
-/** A commit the starter did not write, or a pack (it writes loose objects only). Read on the unborn path alone. */
-async function hasUserCommits(
+/**
+ * An object the starter did not leave: another commit, one git cannot read, or anything beside the
+ * loose objects (a pack, an alternate). Read on the unborn path alone.
+ */
+async function hasOthersObjects(
   fs: FsSync,
-  root: string,
+  objects: string,
   g: ReturnType<typeof projectGit>,
 ): Promise<boolean> {
-  const objects = `${root}/.git/objects`;
-  if (!fs.existsSync(objects)) return false;
-  if (fs.existsSync(`${objects}/pack`)) {
-    if (fs.readdirSync(`${objects}/pack`).some(({ name }) => name.endsWith('.pack'))) return true;
-  }
   for (const fan of fs.readdirSync(objects)) {
-    if (!fan.isDirectory || !/^[0-9a-f]{2}$/.test(fan.name)) continue;
+    if (!fan.isDirectory) return true;
+    const loose = /^[0-9a-f]{2}$/.test(fan.name);
     for (const { name } of fs.readdirSync(`${objects}/${fan.name}`)) {
-      if (!/^[0-9a-f]{38}$/.test(name)) continue;
-      const shown = await g.show(fan.name + name);
-      if (shown.type === 'commit' && !isStarterCommit(shown.commit)) return true;
+      if (!loose) return true;
+      const shown = await g.show(fan.name + name).catch((error: unknown) => {
+        // The disk's failure (ADR-0357), not git's answer.
+        if (error instanceof VfsError) throw error;
+        return null;
+      });
+      if (shown === null || (shown.type === 'commit' && !isStarterCommit(shown.commit)))
+        return true;
     }
   }
   return false;
 }
 
 /**
- * HEAD names no commit: only the states a starter leaves are its to commit — no HEAD yet, or HEAD on
- * a branch that never got a ref, beside no commit of the user's. A broken HEAD, a branch ref that is
- * there but unreadable, or a missing one beside the user's commits stays as it is (git 2.53 commits
- * nothing by itself; on a broken ref: `your current branch appears to be broken`).
+ * HEAD names no commit: only what a starter leaves is its to commit — files and directories of its
+ * own (a link or a `.git` file is none), no HEAD yet or HEAD on a branch, no ref made, no object of
+ * others. Any other repository stays as it is (git 2.53 commits nothing by itself; on a broken ref:
+ * `your current branch appears to be broken`).
  */
 async function unbornAsStarterLeavesIt(
   fs: FsSync,
   root: string,
   g: ReturnType<typeof projectGit>,
 ): Promise<boolean> {
-  const head = `${root}/.git/HEAD`;
-  if (fs.existsSync(head)) {
-    if (!fs.statSync(head).isFile) return false;
-    const branch = /^ref: (refs\/heads\/\S+)\n?$/.exec(
-      new TextDecoder().decode(fs.readFileBytesSync(head)),
-    )?.[1];
-    if (branch === undefined || fs.existsSync(`${root}/.git/${branch}`)) return false;
+  const dotgit = `${root}/.git`;
+  // `readdirSync` names a link as a link, not as what it leads to.
+  const entriesOf = (dir: string) => new Map(fs.readdirSync(dir).map((e) => [e.name, e]));
+  const git = entriesOf(root).get('.git');
+  if (git === undefined) return true;
+  if (!git.isDirectory) return false;
+  const made = entriesOf(dotgit);
+  const [head, refs, objects] = ['HEAD', 'refs', 'objects'].map((name) => made.get(name));
+  if (made.has('packed-refs') || refs?.isDirectory === false || objects?.isDirectory === false)
+    return false;
+  if (head !== undefined) {
+    if (!head.isFile) return false;
+    const text = new TextDecoder().decode(fs.readFileBytesSync(`${dotgit}/HEAD`));
+    if (!/^ref: refs\/heads\/\S+\n?$/.test(text)) return false;
   }
-  return !(await hasUserCommits(fs, root, g));
+  const heads = refs && entriesOf(`${dotgit}/refs`).get('heads');
+  if (heads && (!heads.isDirectory || entriesOf(`${dotgit}/refs/heads`).size > 0)) return false;
+  return objects === undefined || !(await hasOthersObjects(fs, `${dotgit}/objects`, g));
 }
 
 /**

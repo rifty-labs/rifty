@@ -23,6 +23,9 @@ contract rows under "declared:" in `git-initial-baseline.contract.test.ts` (they
   "no commits yet: switch -c").
 - A starter whose branch ref the user removed, beside the starter commit alone: a new root of the
   working tree, edits since the first one included.
+- The same where the one commit is the user's own but equal to the starter's: a root `Initial commit`
+  made with no `user.name` and `user.email` set (rifty's default is `rifty <rifty@localhost>`), then the
+  ref removed. That commit stays in `.git/objects`, named by nothing (probed, as on main).
 - What is lost: the staged selection, and staged content that differs from the working tree (its
   blob stays, named by nothing).
 - The returned oid is recorded for the first install of the open (`starterInitialOids`,
@@ -39,8 +42,6 @@ and its commit), which the starter must finish. Nothing tells them apart today.
 Whether the starter commit should run only when it made `.git` in the same call (variant of the H61
 author): an open that ended before its commit would then be left with no commit, as a user's `git
 init`, unless the starter's own states are recognised (no marker exists; a new one is a new
-mechanism, not taken in H61). This would also change the removed-ref row above. Dedup: PR #2353's
-`starter-initial-commit-git-refusal-keeps-project-closed.md` (same baseline; H61 settles its broken and
-missing refs and broken or missing HEAD beside the user's commits; its `config` refusal row stays) —
-update it when both are on main; `create-scratch-clean-same-starter-rematerializes.md` is about
-reseeding.
+mechanism, not taken in H61). This would also change the removed-ref row above. Dedup:
+`starter-initial-commit-git-refusal-keeps-project-closed.md` (same baseline: broken and missing refs,
+HEAD and `config` at open); `create-scratch-clean-same-starter-rematerializes.md` is about reseeding.

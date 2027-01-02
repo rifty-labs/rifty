@@ -350,6 +350,24 @@ describe('declared: an unborn branch with no commit of the user is committed as 
     expect((await git.log()).map((commit) => commit.message.trim())).toEqual(['Initial commit']);
   });
 
+  it("a commit of the user equal to the starter's (rifty's default identity), ref removed: a new root", async () => {
+    const { vfs, fsSync } = createMemoryFs();
+    const root = '/user-initial-commit';
+    await seed(vfs, root);
+    const sh = new Shell({ cwd: root, fileSystem: fsSync });
+    for (const line of ['git init', 'git add .', 'git commit -m "Initial commit"'])
+      await run(sh, line);
+    const git = makeGit({ fs: vfsToGitFs(fsSync), dir: root });
+    const own = await git.resolveRef('HEAD');
+    await expect(ensureStarterInitialCommit(fsSync, root)).resolves.toBeNull();
+    await vfs.writeFile(`${root}/src/main.js`, 'console.log("edited");\n');
+    rm(fsSync, `${root}/.git/refs/heads/main`);
+    const second = await ensureStarterInitialCommit(fsSync, root);
+    expect(second).not.toBe(own);
+    expect((await git.log()).map((commit) => commit.oid)).toEqual([second]);
+    expect((await git.show(own)).type).toBe('commit');
+  });
+
   it('a repository the user made with no commit: the starter commits every file, the staged selection is rebuilt', async () => {
     const { vfs, fsSync } = createMemoryFs();
     const root = '/user-init';
