@@ -91,7 +91,7 @@ const STATES: readonly (readonly [string, (fs: Fs, git: string, tip: string) => 
     'ref main: a directory',
     (fs, g) => {
       rm(fs, `${g}/refs/heads/main`);
-      fs.mkdirSync(`${g}/refs/heads/main`);
+      fs.mkdirSync(`${g}/refs/heads/main`, {});
     },
   ],
   ['ref main: removed', (fs, g) => rm(fs, `${g}/refs/heads/main`)],
@@ -125,7 +125,7 @@ const STATES: readonly (readonly [string, (fs: Fs, git: string, tip: string) => 
     'HEAD: a directory',
     (fs, g) => {
       rm(fs, `${g}/HEAD`);
-      fs.mkdirSync(`${g}/HEAD`);
+      fs.mkdirSync(`${g}/HEAD`, {});
     },
   ],
   ['HEAD: removed', (fs, g) => rm(fs, `${g}/HEAD`)],

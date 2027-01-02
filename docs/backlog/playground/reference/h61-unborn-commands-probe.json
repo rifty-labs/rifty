@@ -8,9 +8,7 @@
       }
     ],
     "refAfter": "refs/heads/main:ok",
-    "reopened": [
-      "ok | refs/heads/main:ok | index:true | starter:none | log:two<one"
-    ]
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
   },
   "switch --orphan": {
     "steps": [
@@ -21,9 +19,7 @@
       }
     ],
     "refAfter": "refs/heads/main:ok",
-    "reopened": [
-      "ok | refs/heads/main:ok | index:true | starter:none | log:two<one"
-    ]
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
   },
   "init again": {
     "steps": [
@@ -34,9 +30,7 @@
       }
     ],
     "refAfter": "refs/heads/main:ok",
-    "reopened": [
-      "ok | refs/heads/main:ok | index:true | starter:none | log:two<one"
-    ]
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
   },
   "init -b other again": {
     "steps": [
@@ -47,9 +41,7 @@
       }
     ],
     "refAfter": "refs/heads/main:ok",
-    "reopened": [
-      "ok | refs/heads/main:ok | index:true | starter:none | log:two<one"
-    ]
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
   },
   "branch -D current": {
     "steps": [
@@ -60,9 +52,7 @@
       }
     ],
     "refAfter": "refs/heads/main:ok",
-    "reopened": [
-      "ok | refs/heads/main:ok | index:true | starter:none | log:two<one"
-    ]
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
   },
   "branch -d current": {
     "steps": [
@@ -73,9 +63,7 @@
       }
     ],
     "refAfter": "refs/heads/main:ok",
-    "reopened": [
-      "ok | refs/heads/main:ok | index:true | starter:none | log:two<one"
-    ]
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
   },
   "update-ref -d": {
     "steps": [
@@ -86,9 +74,7 @@
       }
     ],
     "refAfter": "refs/heads/main:ok",
-    "reopened": [
-      "ok | refs/heads/main:ok | index:true | starter:none | log:two<one"
-    ]
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
   },
   "symbolic-ref HEAD": {
     "steps": [
@@ -99,9 +85,7 @@
       }
     ],
     "refAfter": "refs/heads/main:ok",
-    "reopened": [
-      "ok | refs/heads/main:ok | index:true | starter:none | log:two<one"
-    ]
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
   },
   "checkout -B": {
     "steps": [
@@ -112,9 +96,7 @@
       }
     ],
     "refAfter": "refs/heads/y:ok",
-    "reopened": [
-      "ok | refs/heads/y:ok | index:true | starter:none | log:two<one"
-    ]
+    "reopened": ["ok | refs/heads/y:ok | index:true | starter:none | log:two<one"]
   },
   "rm -rf .git && git init": {
     "steps": [
