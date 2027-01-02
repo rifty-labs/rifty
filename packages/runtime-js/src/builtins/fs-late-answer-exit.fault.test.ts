@@ -62,7 +62,7 @@ type ReplicaPersistence = NonNullable<OpfsOptions['replica']>;
 
 /**
  * Not Node's, declared (`backlog/runtime-js/statfs-late-answer-after-exit`): `statfs` keeps the estimate's own
- * job, no completion turn (a `write` asked after it would come first, Node 30/30 not), so two estimates this
+ * job, no completion turn (a `write` asked after it would overtake it more often, in Node never), so two estimates this
  * host answers in one job reach the second callback after the end, and its write lands. Chromium answers each
  * estimate in a task of its own: there the second is dropped (browser-unit `fs-late-answer-exit.spec.ts`).
  */
