@@ -22,6 +22,9 @@ program's answer), on `main` too:
 - **A server outside the project that redirects to a port of it**: the browser follows below the service worker.
 - **`https://localhost:<port>`** of a project's TLS server (by reading: the service worker takes `http:` alone).
 
+While the page's own port is closed (its server restarts) or another tab listens on it too, its requests to the project's
+other ports fail: the service worker knows a page's project by that port alone. On localhost those servers answer.
+
 A link or a form to a loopback port the project does not listen on goes to the user's machine, a `WebSocket` to the
 same port does not (1006, nothing heard).
 

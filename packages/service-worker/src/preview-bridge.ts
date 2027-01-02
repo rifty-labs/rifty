@@ -353,8 +353,11 @@ export function createPreviewInterceptor(
       // A port of another project, and a page of the host, go where they went.
       const answer = async (): Promise<Response> => {
         const frame = typeof asking === 'object' ? asking : await frames.identify(event);
-        const owner = frame && (await binding.resolveOwner(scope, request, '', frame.port));
-        if (!owner || !(await binding.ownsTogether?.(scope, owner.id, frame.port, port)))
+        if (!frame) return fetch(request);
+        const owner = await binding.resolveOwner(scope, request, '', frame.port);
+        // The page's own port is closed, or two tabs have it: the port asked may be its project's, so not the machine's.
+        if (!owner) return Response.error();
+        if (!(await binding.ownsTogether?.(scope, owner.id, frame.port, port)))
           return fetch(request);
         // A site with TLS drops it to `http:`; the page is on `http://localhost`, which drops none. A `blob:` has none.
         const dropped =
