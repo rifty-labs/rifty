@@ -10,7 +10,7 @@
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { Shell } from '@riftydev/shell';
 import { VfsError, asyncVfs, dirname, syncMirror } from '@riftydev/vfs';
-import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
+import { createMemoryFs, installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import {
   amendStarterGeneratedBaseline,
@@ -487,6 +487,81 @@ describe('starter baseline finalizer ∥ durability flush (fault: quota-perm-fai
       expect(flushes).toBe(0);
     } finally {
       resetSyncMirror();
+    }
+  });
+});
+
+describe('[fault: torn-state] a starter commit that ended at any write', () => {
+  type Tree = ReadonlyMap<string, Uint8Array | 'dir'>;
+  const MUTATORS = new Set([
+    'writeFileSync',
+    'writeFileRangeSync',
+    'rmSync',
+    'unlinkSync',
+    'mkdirSync',
+    'renameSync',
+  ]);
+  const FILES = {
+    '.gitignore': 'node_modules/\n',
+    'package.json': '{"name":"torn"}\n',
+    'src/main.js': 'console.log("torn");\n',
+  };
+  const ROOT = '/torn';
+
+  function treeOf(fs: ReturnType<typeof createMemoryFs>['fsSync']): Tree {
+    const out = new Map<string, Uint8Array | 'dir'>();
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir)) {
+        const path = `${dir}/${entry.name}`;
+        if (entry.isDirectory) {
+          out.set(path, 'dir');
+          walk(path);
+        } else out.set(path, fs.readFileBytesSync(path).slice());
+      }
+    };
+    walk(ROOT);
+    return out;
+  }
+
+  // Every write is a point where a replica batch may capture the tree (ADR-0425; no hold).
+  it('each state it can leave opens to exactly one Initial commit of the whole tree', async () => {
+    const { vfs, fsSync } = createMemoryFs();
+    for (const [path, content] of Object.entries(FILES)) {
+      await vfs.mkdir(dirname(`${ROOT}/${path}`), { recursive: true });
+      await vfs.writeFile(`${ROOT}/${path}`, content);
+    }
+    const states: Tree[] = [];
+    const tracing = new Proxy(fsSync, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver) as unknown;
+        if (typeof value !== 'function') return value;
+        if (!MUTATORS.has(String(prop))) return value.bind(target);
+        return (...args: unknown[]) => {
+          const result = (value as (...a: unknown[]) => unknown).apply(target, args);
+          states.push(treeOf(target));
+          return result;
+        };
+      },
+    });
+    await ensureStarterInitialCommit(tracing, ROOT);
+    expect(states.length).toBeGreaterThan(5);
+    for (const state of states) {
+      const reopened = createMemoryFs();
+      reopened.fsSync.mkdirSync(ROOT, { recursive: true });
+      for (const [path, entry] of [...state].sort(([a], [b]) => a.length - b.length)) {
+        if (entry === 'dir') reopened.fsSync.mkdirSync(path, { recursive: true });
+        else reopened.fsSync.writeFileSync(path, entry);
+      }
+      await ensureStarterInitialCommit(reopened.fsSync, ROOT);
+      const git = makeGit({ fs: vfsToGitFs(reopened.fsSync), dir: ROOT });
+      const log = await git.log();
+      expect(log.map((commit) => commit.message.trim())).toEqual(['Initial commit']);
+      const sh = new Shell({ cwd: ROOT, fileSystem: reopened.fsSync });
+      expect((await sh.run('git status --porcelain')).stdout).toBe('');
+      for (const path of Object.keys(FILES)) {
+        const blob = await git.show(`HEAD:${path}`);
+        expect(blob.type).toBe('blob');
+      }
     }
   });
 });
