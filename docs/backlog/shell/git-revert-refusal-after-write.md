@@ -21,7 +21,8 @@ host's after its `git stash pop`. `git revert --no-edit HEAD` on the host, `git 
 | `f` afterwards | as in HEAD | as before the commit, staged: `M  f` (text `v1`, or mode 755) |
 | `add n`, `commit` afterwards | — | 0; the commit holds `f` and `n` |
 
-Beside it: `status --porcelain` with that index, git `AA n`, rifty ` M n`.
+Beside it: `status --porcelain` with that index, git `AA n`, rifty ` M n`. The text, also of `cherry-pick` and
+`merge`: `git-unmerged-index-refusal-text`.
 
 Other conflicts, of the host's `git merge`, same script. Renamed here and deleted there (`status`: git `UD`, rifty
 nothing), and add/add with our `n` on the disk (git `AA`, rifty nothing): `revert HEAD` writes and stages `f` too.

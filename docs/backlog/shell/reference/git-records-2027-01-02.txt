@@ -1,0 +1,82 @@
+# git version 2.53.0, Node v24.16.0, main bbd24cd9be
+
+== over an unmerged index (AA n, the host's `stash pop`, copied into rifty); side adds s
+revert HEAD
+  git   128 "" "error: Reverting is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use 'git add/rm <file>'\nhint: as appropriate to mark resolution and make a commit.\nfatal: revert failed\n" {"status":"AA n\n"}
+  rifty 128 "" "fatal: Modifying the index is not possible because you have unmerged files: function toString() { [native code] }. Fix them up in the work tree, and then use 'git add/rm as appropriate to mark resolution and make a commit.\n" {"status":"M  f\n M n\n"}
+cherry-pick side
+  git   128 "" "error: Cherry-picking is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use 'git add/rm <file>'\nhint: as appropriate to mark resolution and make a commit.\nfatal: cherry-pick failed\n" {"status":"AA n\n"}
+  rifty 128 "" "fatal: Modifying the index is not possible because you have unmerged files: function toString() { [native code] }. Fix them up in the work tree, and then use 'git add/rm as appropriate to mark resolution and make a commit.\n" {"status":" M n\n"}
+merge side
+  git   128 "" "error: Merging is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use 'git add/rm <file>'\nhint: as appropriate to mark resolution and make a commit.\nfatal: Exiting because of an unresolved conflict.\n" {"status":"AA n\n"}
+  rifty 128 "" "fatal: Modifying the index is not possible because you have unmerged files: function toString() { [native code] }. Fix them up in the work tree, and then use 'git add/rm as appropriate to mark resolution and make a commit.\n" {"status":" M n\n"}
+merge --no-ff side
+  git   128 "" "error: Merging is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use 'git add/rm <file>'\nhint: as appropriate to mark resolution and make a commit.\nfatal: Exiting because of an unresolved conflict.\n" {"status":"AA n\n"}
+  rifty 128 "" "fatal: Modifying the index is not possible because you have unmerged files: function toString() { [native code] }. Fix them up in the work tree, and then use 'git add/rm as appropriate to mark resolution and make a commit.\n" {"status":" M n\n"}
+commit -m x
+  git   128 "U\tn\n" "error: Committing is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use 'git add/rm <file>'\nhint: as appropriate to mark resolution and make a commit.\nfatal: Exiting because of an unresolved conflict.\n" {"status":"AA n\n"}
+  rifty 128 "U\tn\n" "error: Committing is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use 'git add/rm <file>'\nhint: as appropriate to mark resolution and make a commit.\nfatal: Exiting because of an unresolved conflict.\n" {"status":" M n\n"}
+
+== remote -v, one pushurl
+remote -v
+  git   0 "origin\thttps://example.test/a.git (fetch)\norigin\thttps://example.test/b.git (push)\n" ""
+  rifty 0 "origin\thttps://example.test/a.git (fetch)\norigin\thttps://example.test/a.git (push)\n" ""
+
+== merge with a pre-merge-commit that exits 1
+merge side
+  git   1 "" "hook-ran\nNot committing merge; use 'git commit' to complete the merge.\n" {"head":"main\n"}
+  rifty 0 "Merge made by the 'ort' strategy.\n" "" {"head":"Merge branch 'side'\n"}
+
+== apply: a slash at the end of a name (files f, dir/f)
+`--- a/f/`, `+++ b/f`
+  git   0 "" "" {"dir/":"<dir>","dir/f":"a\n","f":"b\n"}
+  rifty 0 "" "" {"dir/":"<dir>","dir/f":"a\n","f":"b\n"}
+`--- a/f`, `+++ b/f/`
+  git   0 "" "" {"dir/":"<dir>","dir/f":"a\n","f":"b\n"}
+  rifty 0 "" "" {"dir/":"<dir>","dir/f":"a\n","f":"b\n"}
+`diff --git a/f/ b/f/`, `--- a/f`, `+++ b/f`
+  git   0 "" "" {"dir/":"<dir>","dir/f":"a\n","f":"b\n"}
+  rifty 0 "" "" {"dir/":"<dir>","dir/f":"a\n","f":"b\n"}
+f/ everywhere, `git -C dir apply`
+  git   0 "" "" {"dir/":"<dir>","dir/f":"a\n","f":"a\n"}
+  rifty 0 "" "" {"dir/":"<dir>","dir/f":"a\n","f":"a\n"}
+`d//f`, new file mode
+  git   128 "" "error: git apply: bad git-diff - inconsistent new filename on line 2\n" {"dir/":"<dir>","dir/f":"a\n","f":"a\n"}
+  rifty 0 "" "" {"d/":"<dir>","d/f":"hi\n","dir/":"<dir>","dir/f":"a\n","f":"a\n"}
+`dir//f`, deleted file mode
+  git   128 "" "error: git apply: bad git-diff - inconsistent old filename on line 2\n" {"dir/":"<dir>","dir/f":"a\n","f":"a\n"}
+  rifty 0 "" "" {"f":"a\n"}
+
+== apply: a date in the name, `log 2026-01-01.txt`
+names of `git diff`
+  git   ["--- a/log 2026-01-01.txt\t","+++ b/log 2026-01-01.txt\t"]
+  rifty ["--- a/log 2026-01-01.txt","+++ b/log 2026-01-01.txt"]
+apply git's diff
+  git   0 "" ""
+  rifty 128 "" "Not implemented: git.apply.path\n"
+apply rifty's diff
+  git   0 "" ""
+  rifty 128 "" "Not implemented: git.apply.path\n"
+apply git's diff without `diff --git`
+  git   0 "" ""
+  rifty 0 "" ""
+apply rifty's diff without `diff --git`
+  git   0 "" ""
+  rifty 128 "" "Not implemented: git.apply.path\n"
+
+== apply: `@@ -0,0 +1 @@`, `+hi`, of a diff -u
+n there, empty; old time 2026
+  git   0 "" "" {"n":"hi\n"}
+  rifty 0 "" "" {"n":"hi\n"}
+n there, one line; old time 2026
+  git   1 "" "error: patch failed: n:0\nerror: n: patch does not apply\n" {"n":"x\n"}
+  rifty 1 "" "error: patch failed: n:0\nerror: n: patch does not apply\n" {"n":"x\n"}
+n there, empty; old time 0
+  git   1 "" "error: n: already exists in working directory\n" {"n":""}
+  rifty 1 "" "error: n: already exists in working directory\n" {"n":""}
+n there, one line; old time 0
+  git   1 "" "error: n: already exists in working directory\n" {"n":"x\n"}
+  rifty 1 "" "error: n: already exists in working directory\n" {"n":"x\n"}
+no n; no time on either line
+  git   0 "" "" {"f":"a\n","n":"hi\n"}
+  rifty 1 "" "error: n: No such file or directory\n" {"f":"a\n"}

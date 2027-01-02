@@ -1,0 +1,532 @@
+## exec bad interpreter
+> V=kept; cd d
+> exec ../x
+bash: /work/d/../x: /no/such: bad interpreter: No such file or directory
+> echo "st=$? pwd=$PWD v=$V"
+st=126 pwd=/work/d v=kept
+## exec no bit
+> V=kept; cd d
+> exec ../nox
+bash: /work/d/../nox: Permission denied
+> echo "st=$? pwd=$PWD v=$V"
+st=126 pwd=/work/d v=kept
+## exec not found
+> V=kept; cd d
+> exec nosuch
+bash: exec: nosuch: not found
+> echo "st=$? pwd=$PWD v=$V"
+st=127 pwd=/work/d v=kept
+## exec missing file
+> V=kept; cd d
+> exec ..//nofile
+bash: /work/d/..//nofile: No such file or directory
+> echo "st=$? pwd=$PWD v=$V"
+st=127 pwd=/work/d v=kept
+## exec dir
+> V=kept; cd d
+> exec ../d
+bash: /work/d/../d: Is a directory
+> echo "st=$? pwd=$PWD v=$V"
+st=126 pwd=/work/d v=kept
+## bash -c ./d
+2| bash: line 1: ./d: Is a directory
+[126]
+## bash -c ./nofile
+2| bash: line 1: ./nofile: No such file or directory
+[127]
+## bash -c .//nofile
+2| bash: line 1: .//nofile: No such file or directory
+[127]
+## bash -c ./cre
+2| /bin/bash: -~: invalid option
+[1]
+## bash -c ./crsp
+2| /bin/bash: ~: No such file or directory
+[127]
+## bash -c ./cr
+2| bash: ./cr: /bin/bash^M: bad interpreter: No such file or directory
+[126]
+## bash -c exec ./cre
+2| /bin/bash: -~: invalid option
+[1]
+## bash -c exec ./crsp
+2| /bin/bash: ~: No such file or directory
+[127]
+## bash -c exec .//x
+2| bash: /work//x: /no/such: bad interpreter: No such file or directory
+[126]
+## bash -c exec .//nofile
+2| bash: line 1: /work//nofile: No such file or directory
+[127]
+## bash -c exec ./d
+2| bash: line 1: /work/d: Is a directory
+[126]
+## sh -c ./cre
+2| /bin/bash: -~: invalid option
+[1]
+## sh -c ./crsp
+2| /bin/bash: ~: No such file or directory
+[127]
+## sh -c ./d
+2| sh: 1: ./d: Permission denied
+[126]
+## exec dir then same line
+> V=kept; cd d
+> exec ../d; echo same-line $?
+bash: /work/d/../d: Is a directory
+same-line 126
+> echo "st=$? pwd=$PWD v=$V"
+st=0 pwd=/work/d v=kept
+## exec bad interp with redirect
+> V=kept; cd d
+> exec ../x 2>/dev/null; echo same-line $?
+same-line 126
+## exec env-miss
+> printf '#!/usr/bin/env python3\nprint(1)\n' > py; chmod +x py
+> V=kept; cd d
+> exec ../py
+/usr/bin/env: 'python3': No such file or directory
+## exec cr
+> V=kept; cd d
+> exec ../cr
+bash: /work/d/../cr: /bin/bash^M: bad interpreter: No such file or directory
+> echo "st=$? pwd=$PWD v=$V"
+st=126 pwd=/work/d v=kept
+## bash -c exec ./nofile
+2| bash: line 1: /work/nofile: No such file or directory
+[127]
+## bash -c exec .//nofile
+2| bash: line 1: /work//nofile: No such file or directory
+[127]
+## bash -c exec ./d/../nofile
+2| bash: line 1: /work/d/../nofile: No such file or directory
+[127]
+## bash -c exec d//nofile
+2| bash: line 1: /work/d//nofile: No such file or directory
+[127]
+## bash -c exec /work//nofile
+2| bash: line 1: /work//nofile: No such file or directory
+[127]
+## bash -c exec .//d
+2| bash: line 1: /work//d: Is a directory
+[126]
+## bash -c exec ./d/../d
+2| bash: line 1: /work/d/../d: Is a directory
+[126]
+## bash -c ./d
+2| bash: line 1: ./d: Is a directory
+[126]
+## bash -c d/
+2| bash: line 1: d/: Is a directory
+[126]
+## bash -c ./d/../d
+2| bash: line 1: ./d/../d: Is a directory
+[126]
+## nohup echo hi (no tty)
+hi
+st=0
+bin
+cr
+cre
+crsp
+d
+d2
+h
+nox
+ok
+x
+[0]
+## nohup missing
+st=127
+2| nohup: failed to run command 'nosuch': No such file or directory
+[0]
+## nohup bg
+st=0
+bg
+[0]
+## nohup no args
+st=125
+2| nohup: missing operand
+2| Try 'nohup --help' for more information.
+[0]
+## nohup at a tty
+> nohup echo hi; echo "st=$?"; cat nohup.out
+nohup: ignoring input and appending output to 'nohup.out'
+st=0
+hi
+## sh: OLDPWD=; cd -
+/work/d2
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## bash: OLDPWD=; cd -
+
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## sh: OLDPWD=; cd -P -
+/work/d2
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## bash: OLDPWD=; cd -P -
+st=1 PWD=/work/d2 OLDPWD=
+2| bash: line 1: cd: : No such file or directory
+[0]
+## sh: OLDPWD=; cd -L -
+/work/d2
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## bash: OLDPWD=; cd -L -
+
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## sh: unset OLDPWD; cd -
+/work/d2
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## bash: unset OLDPWD; cd -
+st=1 PWD=/work/d2 OLDPWD=unset
+2| bash: line 1: cd: OLDPWD not set
+[0]
+## sh: unset OLDPWD; cd -P -
+/work/d2
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## bash: unset OLDPWD; cd -P -
+st=1 PWD=/work/d2 OLDPWD=unset
+2| bash: line 1: cd: OLDPWD not set
+[0]
+## sh: unset HOME; cd
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## bash: unset HOME; cd
+st=1 PWD=/work/d2 OLDPWD=/work
+2| bash: line 1: cd: HOME not set
+[0]
+## sh: unset HOME; cd -P
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## bash: unset HOME; cd -P
+st=1 PWD=/work/d2 OLDPWD=/work
+2| bash: line 1: cd: HOME not set
+[0]
+## sh: HOME=; cd
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## bash: HOME=; cd
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## sh: HOME=; cd -P
+st=0 PWD=/work/d2 OLDPWD=/work/d2
+[0]
+## bash: HOME=; cd -P
+st=1 PWD=/work/d2 OLDPWD=/work
+2| bash: line 1: cd: : No such file or directory
+[0]
+## sh: cd -e ""
+st=2 PWD=/work/d2 OLDPWD=/work
+2| sh: 1: cd: Illegal option -e
+[0]
+## bash: cd -e ""
+st=1 PWD=/work/d2 OLDPWD=/work
+2| bash: line 1: cd: null directory
+[0]
+## sh: cd -@ ""
+st=2 PWD=/work/d2 OLDPWD=/work
+2| sh: 1: cd: Illegal option -@
+[0]
+## bash: cd -@ ""
+st=2 PWD=/work/d2 OLDPWD=/work
+2| bash: line 1: cd: -@: invalid option
+2| cd: usage: cd [-L|[-P [-e]]] [-@] [dir]
+[0]
+## sh: cd -e d
+st=2 PWD=/work/d2 OLDPWD=/work
+2| sh: 1: cd: Illegal option -e
+[0]
+## bash: cd -e d
+st=1 PWD=/work/d2 OLDPWD=/work
+2| bash: line 1: cd: d: No such file or directory
+[0]
+## sh: cd -P -e d
+st=2 PWD=/work/d2 OLDPWD=/work
+2| sh: 1: cd: Illegal option -e
+[0]
+## bash: cd -P -e d
+st=1 PWD=/work/d2 OLDPWD=/work
+2| bash: line 1: cd: d: No such file or directory
+[0]
+## sh: cd -@ d
+st=2 PWD=/work/d2 OLDPWD=/work
+2| sh: 1: cd: Illegal option -@
+[0]
+## bash: cd -@ d
+st=2 PWD=/work/d2 OLDPWD=/work
+2| bash: line 1: cd: -@: invalid option
+2| cd: usage: cd [-L|[-P [-e]]] [-@] [dir]
+[0]
+## sh: cd -Pe nope
+st=2 PWD=/work/d2 OLDPWD=/work
+2| sh: 1: cd: Illegal option -e
+[0]
+## bash: cd -Pe nope
+st=1 PWD=/work/d2 OLDPWD=/work
+2| bash: line 1: cd: nope: No such file or directory
+[0]
+## sh: cd -x d
+st=2 PWD=/work/d2 OLDPWD=/work
+2| sh: 1: cd: Illegal option -x
+[0]
+## bash: cd -x d
+st=2 PWD=/work/d2 OLDPWD=/work
+2| bash: line 1: cd: -x: invalid option
+2| cd: usage: cd [-L|[-P [-e]]] [-@] [dir]
+[0]
+## bash: cd -e ../d
+st=0 PWD=/work/d OLDPWD=/work/d2
+[0]
+## bash: cd -P -e ../d
+st=0 PWD=/work/d OLDPWD=/work/d2
+[0]
+## bash: cd -Pe ../d
+st=0 PWD=/work/d OLDPWD=/work/d2
+[0]
+## bash: cd -L -e ../d
+st=0 PWD=/work/d OLDPWD=/work/d2
+[0]
+## sh: which --; echo "st=$?"
+st=1
+[0]
+## bash: which --; echo "st=$?"
+st=1
+[0]
+## sh: which -- tool; echo "st=$?"
+st=1
+[0]
+## bash: which -- tool; echo "st=$?"
+st=1
+[0]
+## sh: which -x; echo "st=$?"
+Usage: /usr/bin/which [-as] args
+st=2
+2| Illegal option -x
+[0]
+## bash: which -x; echo "st=$?"
+Usage: /usr/bin/which [-as] args
+st=2
+2| Illegal option -x
+[0]
+## sh: which -x tool; echo "st=$?"
+Usage: /usr/bin/which [-as] args
+st=2
+2| Illegal option -x
+[0]
+## bash: which -x tool; echo "st=$?"
+Usage: /usr/bin/which [-as] args
+st=2
+2| Illegal option -x
+[0]
+## sh: which; echo "st=$?"
+st=1
+[0]
+## bash: which; echo "st=$?"
+st=1
+[0]
+## sh: which test; echo "st=$?"
+/usr/bin/test
+st=0
+[0]
+## bash: which test; echo "st=$?"
+/usr/bin/test
+st=0
+[0]
+## sh: which [; echo "st=$?"
+/usr/bin/[
+st=0
+[0]
+## bash: which [; echo "st=$?"
+/usr/bin/[
+st=0
+[0]
+## sh: which cd; echo "st=$?"
+st=1
+[0]
+## bash: which cd; echo "st=$?"
+st=1
+[0]
+## sh: which echo; echo "st=$?"
+/usr/bin/echo
+st=0
+[0]
+## bash: which echo; echo "st=$?"
+/usr/bin/echo
+st=0
+[0]
+## sh: which ls; echo "st=$?"
+/usr/bin/ls
+st=0
+[0]
+## bash: which ls; echo "st=$?"
+/usr/bin/ls
+st=0
+[0]
+## sh: PATH=/work/bin; which ls; echo "st=$?"
+st=127
+2| sh: 1: which: not found
+[0]
+## bash: PATH=/work/bin; which ls; echo "st=$?"
+st=127
+2| bash: line 1: which: command not found
+[0]
+## sh: PATH=/work/bin; ls -d /work/d; echo "st=$?"
+/work/d
+st=0
+[0]
+## bash: PATH=/work/bin; ls -d /work/d; echo "st=$?"
+/work/d
+st=0
+[0]
+## sh: PATH=/work/bin; which mytest; echo "st=$?"
+st=127
+2| sh: 1: which: not found
+[0]
+## bash: PATH=/work/bin; which mytest; echo "st=$?"
+st=127
+2| bash: line 1: which: command not found
+[0]
+## sh: PATH=/work/bin; mytest -d /work/d; echo "st=$?"
+st=0
+[0]
+## bash: PATH=/work/bin; mytest -d /work/d; echo "st=$?"
+st=0
+[0]
+## sh: command -v ./d; echo "st=$?"
+./d
+st=0
+[0]
+## bash: command -v ./d; echo "st=$?"
+st=1
+[0]
+## sh: command -v d/; echo "st=$?"
+d/
+st=0
+[0]
+## bash: command -v d/; echo "st=$?"
+st=1
+[0]
+## sh: command -v /work/d; echo "st=$?"
+/work/d
+st=0
+[0]
+## bash: command -v /work/d; echo "st=$?"
+st=1
+[0]
+## sh: unset PATH; command -v tool; echo "st=$?"
+st=127
+[0]
+## bash: unset PATH; command -v tool; echo "st=$?"
+st=1
+[0]
+## sh: unset PATH; command -v ls; echo "st=$?"
+st=127
+[0]
+## bash: unset PATH; command -v ls; echo "st=$?"
+st=1
+[0]
+## sh: unset PATH; cd bin; command -v tool; echo "st=$?"
+tool
+st=0
+[0]
+## bash: unset PATH; cd bin; command -v tool; echo "st=$?"
+/work/bin/tool
+st=0
+[0]
+## sh: unset PATH; cd bin; tool; echo "st=$?"
+tool
+st=0
+[0]
+## bash: unset PATH; cd bin; tool; echo "st=$?"
+tool
+st=0
+[0]
+## sh: unset PATH; ls -d /work; echo "st=$?"
+st=127
+2| sh: 1: ls: not found
+[0]
+## bash: unset PATH; ls -d /work; echo "st=$?"
+st=127
+2| bash: line 1: ls: No such file or directory
+[0]
+## sh: command -p -v ls; echo "st=$?"
+/usr/bin/ls
+st=0
+[0]
+## bash: command -p -v ls; echo "st=$?"
+/bin/ls
+st=0
+[0]
+## sh: command -p -v tool; echo "st=$?"
+st=127
+[0]
+## bash: command -p -v tool; echo "st=$?"
+st=1
+[0]
+## sh: PATH=/work/bin; command -p -v ls; echo "st=$?"
+/usr/bin/ls
+st=0
+[0]
+## bash: PATH=/work/bin; command -p -v ls; echo "st=$?"
+/bin/ls
+st=0
+[0]
+## sh: PATH=/work/bin; /usr/bin/which ls; echo "st=$?"
+/work/bin/ls
+st=0
+[0]
+## sh: PATH=/work/bin; /usr/bin/which mytest; echo "st=$?"
+/work/bin/mytest
+st=0
+[0]
+## sh: PATH=/work/bin; /usr/bin/which tool; echo "st=$?"
+/work/bin/tool
+st=0
+[0]
+## terminal link to a machine program
+> PATH=/work/bin; ls -d /work/d; echo "st=$?"
+/work/d
+st=0
+> which ls; echo "st=$?"
+bash: which: command not found
+st=127
+> mytest -d /work/d; echo "st=$?"
+st=0
+## sh: PATH=/work/bin:/usr/bin:/bin; which -- tool; echo "st=$?"
+/work/bin/tool
+st=0
+[0]
+## sh: PATH=/work/bin:/usr/bin:/bin; which -a tool; echo "st=$?"
+/work/bin/tool
+st=0
+[0]
+## sh: /usr/bin/test -d /work/d; echo "st=$?"
+st=0
+[0]
+## sh: /work/bin/mytest -d /work/d; echo "st=$?"
+st=0
+[0]
+## sh: PATH=/work/bin; ls /work/d2; echo "st=$?"
+st=0
+[0]
+## sh: PATH=/work/bin; mytest -d /work/d; echo "st=$?"
+st=0
+[0]
+## sh: PATH=/work/bin:/usr/bin:/bin; which mytest; echo "st=$?"
+/work/bin/mytest
+st=0
+[0]
+## typed-equivalent mycat
+hi
+st=0
+[0]
+## which mycat
+/work/bin/mycat
+st=0
+[0]
