@@ -583,6 +583,23 @@ describe('process.exit re-entry (ADR-0445)', () => {
     );
   }
 
+  it("a rejection whose reason throws as it is read: that throw is the uncaught exception, as Node's", () => {
+    const { process } = processWithControl();
+    const heard: unknown[] = [];
+    process.on('uncaughtException', (error: unknown, origin: unknown) => heard.push(error, origin));
+    // Node 24 reads `ObjectPrototypeHasOwnProperty(reason, 'stack')`: the trap throws 5, reported as uncaught.
+    const reason = new Proxy(
+      {},
+      {
+        getOwnPropertyDescriptor() {
+          throw 5;
+        },
+      },
+    );
+    expect(dispatchUnhandledRejection(reason, Promise.resolve())).toEqual({ kind: 'handled' });
+    expect(heard).toEqual([5, 'uncaughtException']);
+  });
+
   it('a later exit() after the first terminal neither re-emits exit nor re-requests exit', async () => {
     const { process, frames } = processWithControl();
     const seen: unknown[] = [];
