@@ -3,8 +3,8 @@
  * Playground's terminal widget (`RiftyTerminal`) over `createPlaygroundTerminalUi` over a Workbench terminal (COI), keys
  * typed at the widget, wired as `TerminalPanel` does; the Playground itself is not opened. Beside it the same lines in
  * bash, interactive on an 80x24 pty (`bash.py`), its bytes drawn by the same widget.
- * From the repository root, RAW a directory outside the checkout (the two runs: this tree, and with `prototype.patch`):
- *   HOST=coi RAW=<dir> LABEL=main|prototype npx playwright test -c <this dir>/playwright.config.ts order
+ * From the repository root, RAW a directory outside the checkout (the two runs: main before the H93 fix, and the tree):
+ *   HOST=coi RAW=<dir> LABEL=main|head npx playwright test -c <this dir>/playwright.config.ts order
  *   python3 -I <this dir>/table.py <dir>
  */
 import { execFileSync } from 'node:child_process';

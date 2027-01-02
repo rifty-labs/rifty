@@ -1,261 +1,261 @@
-# main 9b2261f8c5, 2027-01-02, and the same with prototype.patch; GNU bash 5.3.9 on a pty. python3 -I table.py <dir>, the raw screens (not committed) by order.spec.ts
-61 cells; rifty 3 rounds each, bash 5; output of another cell's job, or on the second tab: 0; worse on the prototype than on main: 0
- 13 main as bash -> prototype as bash
+# main 3bf532dad0 (before the H93 fix) and head (with it), 2027-01-02, Chromium, COI; GNU bash 5.3.9 on a pty. python3 -I table.py <dir>, the raw screens (not committed) by order.spec.ts
+61 cells; rifty 3 rounds each, bash 5; output of another cell's job, or on the second tab: 0; worse on the head than on main: 0
+ 13 main as bash -> head as bash
       one | before | echo; one | before | wait; one | before | wait %1; one | before | Enter; one | before | jobs; one, goes on after | before | echo; one, goes on after | before | long; one, goes on after | before | wait; one, goes on after | before | wait %1; one, goes on after | before | Enter; one, goes on after | before | jobs; one, goes on after | before | Ctrl+C of sleep 30; one | after | no next line
-  4 main all shown, other order -> prototype all shown, other order
+  4 main all shown, other order -> head all shown, other order
       one | before | long; one | before | fg; one | before | Ctrl+C of sleep 30; one, goes on after | before | fg
- 11 main not all shown -> prototype all shown, other order
+ 11 main not all shown -> head all shown, other order
       one | during | long; one | during | fg; one | during | Ctrl+C of sleep 30; one, goes on after | during | long; one, goes on after | during | fg; many lines | during | long; many lines | during | fg; many lines | during | Ctrl+C of sleep 30; two jobs | during | long; two jobs | during | fg; two jobs | during | Ctrl+C of sleep 30
- 29 main not all shown -> prototype as bash
+ 29 main not all shown -> head as bash
       one | during | wait; one | during | wait %1; one | after | echo; one | after | long; one | after | Enter; one | after | jobs; one | after | Ctrl+C of sleep 30; one, goes on after | during | wait; one, goes on after | during | wait %1; one, goes on after | during | Ctrl+C of sleep 30; one, goes on after | after | echo; one, goes on after | after | long; one, goes on after | after | Enter; one, goes on after | after | jobs; one, goes on after | after | Ctrl+C of sleep 30; many lines | during | wait; many lines | during | wait %1; many lines | after | echo; many lines | after | long; many lines | after | Enter; many lines | after | jobs; many lines | after | Ctrl+C of sleep 30; two jobs | during | wait; two jobs | during | wait %1; two jobs | after | echo; two jobs | after | long; two jobs | after | Enter; two jobs | after | jobs; two jobs | after | Ctrl+C of sleep 30
-  1 (no bash) main all shown, other order -> prototype all shown, other order
+  1 (no bash) main all shown, other order -> head all shown, other order
       one | after | echo on a second tab
-  3 main not all shown -> prototype not all shown
+  3 main not all shown -> head not all shown
       `sh -c` with its own job, ended by Ctrl+C | after | echo; node, a detached child, ended by Ctrl+C | after | echo; a detached child of `node` | after | echo
 
-## one | before | echo: main as bash -> prototype as bash
+## one | before | echo: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
-## one | before | long: main all shown, other order -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
+## one | before | long: main all shown, other order -> head all shown, other order
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 1; echo slept ¦ [1] Done ¦ slept ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 1; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 1; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-## one | before | wait: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 1; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
+## one | before | wait: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait ¦ $ echo END ¦ END
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
-## one | before | wait %1: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
+## one | before | wait %1: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
-## one | before | Enter: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
+## one | before | Enter: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one | before | fg: main all shown, other order -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one | before | fg: main all shown, other order -> head all shown, other order
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ fg ¦ bash: fg: job has terminated ¦ [1] Done ¦ $ echo END ¦ END
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ fg ¦ (job text) ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ [1] Done ¦ $ echo END ¦ END
-## one | before | jobs: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ [1] Done ¦ $ echo END ¦ END
+## one | before | jobs: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ jobs ¦ [1] Done ¦ $ echo END ¦ END
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ jobs ¦ [1] Running ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ jobs ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ jobs ¦ [1] Done ¦ $ echo END ¦ END
-## one | before | Ctrl+C of sleep 30: main all shown, other order -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ jobs ¦ [1] Done ¦ $ echo END ¦ END
+## one | before | Ctrl+C of sleep 30: main all shown, other order -> head all shown, other order
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 30 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 30 ¦ ^C[1]+  Done                       (sleep 0.4; echo A1; echo a2 >&2; echo A3) ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 30 ¦ ^C[1]+  Done                       (sleep 0.4; echo A1; echo a2 >&2; echo A3) ¦ $ echo END ¦ END
-## one | during | long: main shown 0 of 3 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 30 ¦ ^C[1]+  Done                       (sleep 0.4; echo A1; echo a2 >&2; echo A3) ¦ $ echo END ¦ END
+## one | during | long: main shown 0 of 3 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ slept ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ A1 ¦ a2 ¦ A3 ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-## one | during | wait: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ A1 ¦ a2 ¦ A3 ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
+## one | during | wait: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ wait ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ wait ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one | during | wait %1: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ wait ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one | during | wait %1: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ wait %1 ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ wait %1 ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one | during | fg: main shown 0 of 3 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ $ wait %1 ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one | during | fg: main shown 0 of 3 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ fg ¦ (job text) ¦ A1 ¦ a2 ¦ A3 ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one | during | Ctrl+C of sleep 30: main shown 0 of 3 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one | during | Ctrl+C of sleep 30: main shown 0 of 3 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ sleep 30 ¦ A1 ¦ a2 ¦ A3 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C[1]+  Done                       (sleep 1.5; echo A1; echo a2 >&2; echo A3) ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep 30 ¦ A1 ¦ a2 ¦ A3 ¦ ^C[1]+  Done                       (sleep 1.5; echo A1; echo a2 >&2; echo A3) ¦ $ echo END ¦ END
-## one | after | echo: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ sleep 30 ¦ A1 ¦ a2 ¦ A3 ¦ ^C[1]+  Done                       (sleep 1.5; echo A1; echo a2 >&2; echo A3) ¦ $ echo END ¦ END
+## one | after | echo: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ echo next ¦ next ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ echo next ¦ next ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one | after | long: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ echo next ¦ next ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one | after | long: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one | after | Enter: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one | after | Enter: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one | after | jobs: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one | after | jobs: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one | after | Ctrl+C of sleep 30: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one | after | Ctrl+C of sleep 30: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | before | echo: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | before | echo: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | before | long: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | before | long: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 1; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 1; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 1; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | before | wait: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 1; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | before | wait: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | before | wait %1: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | before | wait %1: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | before | Enter: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | before | Enter: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | before | fg: main all shown, other order -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | before | fg: main all shown, other order -> head all shown, other order
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ fg ¦ (job text) ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | before | jobs: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | before | jobs: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ jobs ¦ [1] Running ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ jobs ¦ [1] Running ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ jobs ¦ [1] Running ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | before | Ctrl+C of sleep 30: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ jobs ¦ [1] Running ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | before | Ctrl+C of sleep 30: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 30 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 30 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 30 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | during | long: main shown 0 of 3 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ $ sleep 30 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | during | long: main shown 0 of 3 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ slept ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ A1 ¦ a2 ¦ A3 ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | during | wait: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ A1 ¦ a2 ¦ A3 ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | during | wait: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ wait ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ wait ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | during | wait %1: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ wait ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | during | wait %1: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ wait %1 ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ wait %1 ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | during | fg: main shown 0 of 3 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ $ wait %1 ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | during | fg: main shown 0 of 3 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ fg ¦ (job text) ¦ A1 ¦ a2 ¦ A3 ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | during | Ctrl+C of sleep 30: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | during | Ctrl+C of sleep 30: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ sleep 30 ¦ A1 ¦ a2 ¦ A3 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep 30 ¦ A1 ¦ a2 ¦ A3 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | after | echo: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ sleep 30 ¦ A1 ¦ a2 ¦ A3 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | after | echo: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ echo next ¦ next ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ echo next ¦ next ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | after | long: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ echo next ¦ next ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | after | long: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | after | Enter: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | after | Enter: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | after | jobs: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | after | jobs: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one, goes on after | after | Ctrl+C of sleep 30: main shown 0 of 3 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one, goes on after | after | Ctrl+C of sleep 30: main shown 0 of 3 -> head as bash
   bash  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## many lines | during | long: main shown 0 of 2 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## many lines | during | long: main shown 0 of 2 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ slept ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ 1..200 ¦ Z1 ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-## many lines | during | wait: main shown 0 of 2 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ sleep 4; echo slept ¦ 1..200 ¦ Z1 ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
+## many lines | during | wait: main shown 0 of 2 -> head as bash
   bash  $ job ¦ [1] ¦ $ wait ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ wait ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ wait ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
-## many lines | during | wait %1: main shown 0 of 2 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ wait ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
+## many lines | during | wait %1: main shown 0 of 2 -> head as bash
   bash  $ job ¦ [1] ¦ $ wait %1 ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ wait %1 ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ wait %1 ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
-## many lines | during | fg: main shown 0 of 2 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ $ wait %1 ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
+## many lines | during | fg: main shown 0 of 2 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ fg ¦ (job text) ¦ 1..200 ¦ Z1 ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
-## many lines | during | Ctrl+C of sleep 30: main shown 0 of 2 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
+## many lines | during | Ctrl+C of sleep 30: main shown 0 of 2 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ sleep 30 ¦ 1..200 ¦ Z1 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C[1]+  Done                       (sleep 1.5; seq 200; echo Z1) ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep 30 ¦ 1..200 ¦ Z1 ¦ ^C[1]+  Done                       (sleep 1.5; seq 200; echo Z1) ¦ $ echo END ¦ END
-## many lines | after | echo: main shown 0 of 2 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ sleep 30 ¦ 1..200 ¦ Z1 ¦ ^C[1]+  Done                       (sleep 1.5; seq 200; echo Z1) ¦ $ echo END ¦ END
+## many lines | after | echo: main shown 0 of 2 -> head as bash
   bash  $ job ¦ [1] ¦ $ echo next ¦ next ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ echo next ¦ next ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ echo next ¦ next ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
-## many lines | after | long: main shown 0 of 2 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ echo next ¦ next ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
+## many lines | after | long: main shown 0 of 2 -> head as bash
   bash  $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
-## many lines | after | Enter: main shown 0 of 2 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ sleep .5; echo slept ¦ slept ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
+## many lines | after | Enter: main shown 0 of 2 -> head as bash
   bash  $ job ¦ [1] ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
-## many lines | after | jobs: main shown 0 of 2 -> prototype as bash
+  head  $ job ¦ [1] ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
+## many lines | after | jobs: main shown 0 of 2 -> head as bash
   bash  $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
-## many lines | after | Ctrl+C of sleep 30: main shown 0 of 2 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ jobs ¦ [1] Running ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
+## many lines | after | Ctrl+C of sleep 30: main shown 0 of 2 -> head as bash
   bash  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
-## two jobs | during | long: main shown 0 of 4 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ $ sleep 30 ¦ ^C ¦ 1..200 ¦ Z1 ¦ [1] Done ¦ $ echo END ¦ END
+## two jobs | during | long: main shown 0 of 4 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 4; echo slept ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ slept ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 4; echo slept ¦ slept ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 4; echo slept ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ slept ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-## two jobs | during | wait: main shown 0 of 4 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 4; echo slept ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ slept ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
+## two jobs | during | wait: main shown 0 of 4 -> head as bash
   bash  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ wait ¦ A1 ¦ B1 ¦ A2 ¦ [1] Done ¦ B2 ¦ [2] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ wait ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ wait ¦ A1 ¦ B1 ¦ A2 ¦ [1] Done ¦ B2 ¦ [2] Done ¦ $ echo END ¦ END
-## two jobs | during | wait %1: main shown 0 of 4 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ wait ¦ A1 ¦ B1 ¦ A2 ¦ [1] Done ¦ B2 ¦ [2] Done ¦ $ echo END ¦ END
+## two jobs | during | wait %1: main shown 0 of 4 -> head as bash
   bash  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ wait %1 ¦ A1 ¦ B1 ¦ A2 ¦ [1] Done ¦ B2 ¦ [2] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ wait %1 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ wait %1 ¦ A1 ¦ B1 ¦ A2 ¦ [1] Done ¦ B2 ¦ [2] Done ¦ $ echo END ¦ END
-## two jobs | during | fg: main shown 0 of 4 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ wait %1 ¦ A1 ¦ B1 ¦ A2 ¦ [1] Done ¦ B2 ¦ [2] Done ¦ $ echo END ¦ END
+## two jobs | during | fg: main shown 0 of 4 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ fg ¦ (job text) ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-## two jobs | during | Ctrl+C of sleep 30: main shown 0 of 4 -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ fg ¦ Not implemented: shell.builtin (`fg`: this shell builtin (alias, declare, …) is not implemented yet — use a node script) ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
+## two jobs | during | Ctrl+C of sleep 30: main shown 0 of 4 -> head all shown, other order
   bash  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 30 ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ ^C ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 30 ¦ ^C[1]-  Done                       (sleep 1.5; echo A1; sleep .4; echo A2) ¦ [2] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 30 ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ ^C[1]-  Done                       (sleep 1.5; echo A1; sleep .4; echo A2) ¦ [2] Done ¦ $ echo END ¦ END
-## two jobs | after | echo: main shown 0 of 4 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 30 ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ ^C[1]-  Done                       (sleep 1.5; echo A1; sleep .4; echo A2) ¦ [2] Done ¦ $ echo END ¦ END
+## two jobs | after | echo: main shown 0 of 4 -> head as bash
   bash  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ echo next ¦ next ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ echo next ¦ next ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ echo next ¦ next ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-## two jobs | after | long: main shown 0 of 4 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ echo next ¦ next ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
+## two jobs | after | long: main shown 0 of 4 -> head as bash
   bash  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep .5; echo slept ¦ slept ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep .5; echo slept ¦ slept ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep .5; echo slept ¦ slept ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-## two jobs | after | Enter: main shown 0 of 4 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep .5; echo slept ¦ slept ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
+## two jobs | after | Enter: main shown 0 of 4 -> head as bash
   bash  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-## two jobs | after | jobs: main shown 0 of 4 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
+## two jobs | after | jobs: main shown 0 of 4 -> head as bash
   bash  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ jobs ¦ [1] Running ¦ [2] Running ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ jobs ¦ [1] Running ¦ [2] Running ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ jobs ¦ [1] Running ¦ [2] Running ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-## two jobs | after | Ctrl+C of sleep 30: main shown 0 of 4 -> prototype as bash
+  head  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ jobs ¦ [1] Running ¦ [2] Running ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
+## two jobs | after | Ctrl+C of sleep 30: main shown 0 of 4 -> head as bash
   bash  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 30 ¦ ^C ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 30 ¦ ^C ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 30 ¦ ^C ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
-## one | after | no next line: main as bash -> prototype as bash
+  head  $ job ¦ [1] ¦ $ job2 ¦ [2] ¦ $ sleep 30 ¦ ^C ¦ A1 ¦ B1 ¦ A2 ¦ B2 ¦ [1] Done ¦ [2] Done ¦ $ echo END ¦ END
+## one | after | no next line: main as bash -> head as bash
   bash  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## one | after | echo on a second tab: main all shown, other order -> prototype all shown, other order
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## one | after | echo on a second tab: main all shown, other order -> head all shown, other order
   main  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-  proto $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
-## `sh -c` with its own job, ended by Ctrl+C | after | echo: main shown 0 of 1 -> prototype shown 0 of 1
+  head  $ job ¦ [1] ¦ A1 ¦ a2 ¦ A3 ¦ [1] Done ¦ $ echo END ¦ END
+## `sh -c` with its own job, ended by Ctrl+C | after | echo: main shown 0 of 1 -> head shown 0 of 1
   bash  $ job ¦ ^C ¦ $ echo next ¦ next ¦ S1 ¦ $ echo END ¦ END
   main  $ job ¦ ^C ¦ $ echo next ¦ next ¦ $ echo END ¦ END
-  proto $ job ¦ ^C ¦ $ echo next ¦ next ¦ $ echo END ¦ END
-## node, a detached child, ended by Ctrl+C | after | echo: main shown 0 of 1 -> prototype shown 0 of 1
+  head  $ job ¦ ^C ¦ $ echo next ¦ next ¦ $ echo END ¦ END
+## node, a detached child, ended by Ctrl+C | after | echo: main shown 0 of 1 -> head shown 0 of 1
   bash  $ job ¦ ^C ¦ $ echo next ¦ next ¦ S1 ¦ $ echo END ¦ END
   main  $ job ¦ ^C ¦ $ echo next ¦ next ¦ $ echo END ¦ END
-  proto $ job ¦ ^C ¦ $ echo next ¦ next ¦ $ echo END ¦ END
-## a detached child of `node` | after | echo: main shown 0 of 1 -> prototype shown 0 of 1
+  head  $ job ¦ ^C ¦ $ echo next ¦ next ¦ $ echo END ¦ END
+## a detached child of `node` | after | echo: main shown 0 of 1 -> head shown 0 of 1
   bash  $ job ¦ $ echo next ¦ next ¦ O1 ¦ $ echo END ¦ END
   main  $ job ¦ $ echo next ¦ next ¦ $ echo END ¦ END
-  proto $ job ¦ $ echo next ¦ next ¦ $ echo END ¦ END
+  head  $ job ¦ $ echo next ¦ next ¦ $ echo END ¦ END

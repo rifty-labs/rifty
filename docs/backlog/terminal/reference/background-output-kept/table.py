@@ -1,7 +1,7 @@
-"""table.py <dir>: main-raw.json and prototype-raw.json of order.spec.ts -> what each screen shows, in order, beside bash's
+"""table.py <dir>: main-raw.json and head-raw.json of order.spec.ts -> what each screen shows, in order, beside bash's
 (each distinct order over the rounds). `$ x`: a typed line; `[1] Done`: the notice; bare prompts left out."""
 import json, re, sys
-D = sys.argv[1]; M = json.load(open(D + '/main-raw.json')); P = json.load(open(D + '/prototype-raw.json'))
+D = sys.argv[1]; M = json.load(open(D + '/main-raw.json')); P = json.load(open(D + '/head-raw.json'))
 cells = M['cells']
 ansi = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')
 def events(screen, c):
@@ -36,9 +36,9 @@ for i, c in enumerate(cells):
     bad = [x for X in (M, P) for r in range(3) for k in ('screen', 'second') if (t := X['rifty'][r * len(cells) + i][k]) for x in foreign.findall(ansi.sub('', t)) if not x.endswith(f".{c['id']}") or k == 'second']
     def like(ss): return 'as bash' if bs and all(s in bs for s in ss) else 'all shown, other order' if shown([s.split(' ¦ ') for s in ss]) == full else f'shown {shown([s.split(" ¦ ") for s in ss])} of {full}'
     a, z = like(ms), like(ps); worse += [c['name']] if rank(z) > rank(a) else []
-    key = f'main {a} -> prototype {z}' if bs else f'(no bash) main {a} -> prototype {z}'
+    key = f'main {a} -> head {z}' if bs else f'(no bash) main {a} -> head {z}'
     summary.setdefault(re.sub(r'shown \d of \d', 'not all shown', key), []).append(c['name'])
-    lines += [f"## {c['name']}: main {a} -> prototype {z}" + (f"  FALSE {bad}" if bad else ''), *(f'  bash  {s}' for s in bs), *(f'  main  {s}' for s in ms), *(f'  proto {s}' for s in ps)]
-print(f"{len(cells)} cells; rifty {M['ROUNDS']} rounds each, bash {M['BASH_ROUNDS']}; output of another cell's job, or on the second tab: {sum('FALSE' in l for l in lines)}; worse on the prototype than on main: {len(worse)}")
+    lines += [f"## {c['name']}: main {a} -> head {z}" + (f"  FALSE {bad}" if bad else ''), *(f'  bash  {s}' for s in bs), *(f'  main  {s}' for s in ms), *(f'  head  {s}' for s in ps)]
+print(f"{len(cells)} cells; rifty {M['ROUNDS']} rounds each, bash {M['BASH_ROUNDS']}; output of another cell's job, or on the second tab: {sum('FALSE' in l for l in lines)}; worse on the head than on main: {len(worse)}")
 for k, v in summary.items(): print(f'{len(v):3} {k}\n      ' + '; '.join(v))
 print(); print('\n'.join(lines))
