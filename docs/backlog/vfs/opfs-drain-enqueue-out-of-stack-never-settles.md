@@ -157,7 +157,7 @@ say 89 / 158 → 0 / 24–25, and the text calls seed 2028 noise: taken by a sta
 host's. Mended in `b1b9b12a6a`; take these.
 
 So: `settleOp?.` does not come back before both are closed: the tree of `OpfsFsSync` torn by a caught `RangeError`, and the batch lost that a barrier starts near the
-end of the stack. Audit E82 is the task of both.
+end of the stack. The item of both: `opfs-sync-call-out-of-stack-tears-the-tree.md`.
 
 ### Measures for the next attempt
 
