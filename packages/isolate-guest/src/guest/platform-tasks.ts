@@ -5,7 +5,12 @@
  * natural exit's status (`status`, and `rejection` for the reports V8 recorded) would let them in.
  */
 import { primordials } from '@riftydev/io';
-import { isNodeProcessExiting, wrapFunction, wrapMethod } from '@riftydev/runtime-js/internal';
+import {
+  isNodeProcessExiting,
+  trackPlatformTask,
+  wrapFunction,
+  wrapMethod,
+} from '@riftydev/runtime-js/internal';
 
 export function gatePlatformTasks(process: object): void {
   const gated = (run: (value: unknown) => unknown) => (value: unknown) => {
@@ -25,8 +30,16 @@ export function gatePlatformTasks(process: object): void {
         __proto__: null,
         value: undefined,
       } as PropertyDescriptor);
+      const done = trackPlatformTask(false);
       result.value = new primordials.Promise((resolve) => {
-        primordials.PromisePrototypeThen(pending, gated(resolve));
+        primordials.PromisePrototypeThen(
+          pending,
+          (value: unknown) => {
+            done();
+            if (!isNodeProcessExiting(process)) return resolve(value);
+          },
+          done,
+        );
       });
       return result;
     });

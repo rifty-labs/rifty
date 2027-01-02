@@ -1,0 +1,2 @@
+- Guest `Atomics.waitAsync` tracks pending platform tasks via `trackPlatformTask(false)` so an event-driven parked isolate wakes promptly on external `Atomics.notify` without spinning a 1 ms polling loop when idle.
+- Eliminates the ~1,000 Hz `bridge.timerStart(id, 1, false)` polling loop while waiting on timers, `crypto.subtle`, host calls, or `runFile`, and settles fast sync runs via 0 ms immediate hops instead of two 1 ms host timer hops.

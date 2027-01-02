@@ -6,7 +6,11 @@
 import { primordials } from '@riftydev/io';
 import { cpuResumes, enqueueMicrotask } from '@riftydev/io/internal';
 import { withoutInsertions } from '../internal/async-context-text.ts';
-import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import {
+  ref as keepaliveRef,
+  unref as keepaliveUnref,
+  trackPlatformTask,
+} from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
 
@@ -79,7 +83,9 @@ export function hold<T>(value: T, plain: boolean, owner?: SameRealmCallbacks): T
     return value;
   }
   const settled = holdHostIo(owner);
+  const donePlatform = owner ? undefined : trackPlatformTask(true);
   const release = (): void => {
+    donePlatform?.();
     cpuResumes();
     settled();
   };

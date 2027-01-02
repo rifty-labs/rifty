@@ -1,0 +1,1 @@
+- Rebuilt guest bundle uses event-driven `awaitDrain` parking (0 1 ms polling ticks while idle on timers, `crypto.subtle`, host calls, or `runFile`) and 0 ms immediate drain hops on fast sync runs; added timer-wakeup, parity, and fault tests (`tests/event-driven-drain.test.ts`).
