@@ -1,0 +1,13 @@
+node v24.16.0, npm 11.21.3
+node_modules is a link to real (tree)
+npm warn reify Removing non-directory <tmp>/tree/node_modules
+
+added 1 package in 128ms
+exit 0
+node_modules: a directory, dep; real: mine
+node_modules is a link to real (empty)
+npm warn reify Removing non-directory <tmp>/empty/node_modules
+
+added 1 package in 87ms
+exit 0
+node_modules: a directory, dep; real: 
