@@ -674,20 +674,22 @@ export function App(props: AppProps) {
 
   async function createScratch(starterId: string, lock?: string): Promise<void> {
     try {
-      const current = bound()?.context.plan;
-      if (current?.id === 'scratch' && current.starterId === starterId && store.dirty()) {
+      // Opened as is: the owner's createScratch replaces it once the starter's own files changed.
+      const keep = store.dirty() && store.scratch()?.starter === starterId;
+      if (keep && bound()?.context.plan.id === 'scratch') {
         store.closeLauncher();
         return;
       }
       const preset = presetForId(starterId);
       const plan = await scratchPlan(starterId, lock);
       await transition(
-        (app) => app.createScratch(plan, { preserveDirtySameStarter: true }),
+        (app) =>
+          keep ? app.activate(plan) : app.createScratch(plan, { preserveDirtySameStarter: true }),
         preset,
       );
       if (lock !== undefined) history.replaceState(null, '', withoutPresetDeepLink(location.href));
       store.closeLauncher();
-      flashToast(`New scratch from ${preset.label}`, 'success');
+      if (!keep) flashToast(`New scratch from ${preset.label}`, 'success');
     } catch (error) {
       flashError(`Starter open failed: ${errorMessage(error)}`);
     }
@@ -867,25 +869,30 @@ export function App(props: AppProps) {
     try {
       const plan = planFor(id, activeStarterId());
       const pending = pendingSwitch();
-      const target = pending?.pendingStarter
-        ? await scratchPlan(pending.pendingStarter, pending.lock)
-        : pending?.pendingId
-          ? planForTarget(pending.pendingId)
-          : undefined;
+      const target =
+        pending?.pendingId === undefined ? undefined : planForTarget(pending.pendingId);
+      const nextStarter = target?.starterId ?? pending?.pendingStarter;
       // Only the final destination should mount an editor and start its project.
-      await transition(async (app) => {
-        const context = await app.saveScratch(plan, name);
-        saved = true;
-        store.setDialog(null);
-        setPendingSwitch(null);
-        if (!target) return context;
-        return target.id === 'scratch'
-          ? app.createScratch(target, { preserveDirtySameStarter: true })
-          : app.activate(target);
-      }, target && presetForId(target.starterId));
+      await transition(
+        async (app) => {
+          const context = await app.saveScratch(plan, name).catch((error: unknown) => {
+            // It opens what it saved: a scratch that failed to reopen fails again, yet is saved.
+            saved = app.catalog.snapshot().projects.some((project) => project.id === id);
+            if (!saved || nextStarter === undefined) throw error;
+            return null;
+          });
+          saved = true;
+          store.setDialog(null);
+          setPendingSwitch(null);
+          if (nextStarter === undefined) return context;
+          if (target) return app.activate(target);
+          return app.createScratch(await scratchPlan(nextStarter, pending?.lock));
+        },
+        nextStarter === undefined ? undefined : presetForId(nextStarter),
+      );
       if (pending?.lock !== undefined)
         history.replaceState(null, '', withoutPresetDeepLink(location.href));
-      if (target) store.closeLauncher();
+      if (pending) store.closeLauncher();
       flashToast(
         saveAffordance(storageMode()).ephemeral
           ? `Saved ${name} for this session`
@@ -893,13 +900,7 @@ export function App(props: AppProps) {
         'success',
       );
     } catch (error) {
-      // saveScratch opens what it saved; that open failing (a scratch that failed to reopen) still saved.
-      const { projects } = currentRuntime().catalog.snapshot();
-      saved ||= projects.some((project) => project.id === id);
-      if (saved) {
-        store.setDialog(null);
-        setPendingSwitch(null);
-      }
+      if (saved) store.setDialog(null);
       flashError(
         `${saved ? 'Saved, but project open failed' : 'Save failed'}: ${errorMessage(error)}`,
       );

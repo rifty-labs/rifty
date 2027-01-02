@@ -6,8 +6,11 @@
  */
 import { type Page, expect, test } from '@playwright/test';
 import {
+  expectTerminalContains,
+  openPresetForLane,
   openShellTerminal,
   pickStarter,
+  presetLockQuery,
   readActiveProjectText,
   runTerminalLineSettled,
   waitForProjectIndex,
@@ -100,13 +103,24 @@ test('a preset deep link over a dirty scratch asks; Cancel keeps its files, Disc
   });
 });
 
-test('a preset deep link on a fresh profile opens without a dialog', async ({ page }) => {
+test('a preset deep link on a fresh profile or over a clean scratch opens without a dialog', async ({
+  page,
+}) => {
   test.setTimeout(180_000);
   await page.goto('/?preset=node-worker');
   await expect(page.locator('.rf-app[data-workspace-owner="workspace"]')).toBeVisible({
     timeout: OWNER_TIMEOUT,
   });
   await expect(dialog(page)).toHaveCount(0);
+
+  await page.goto('/?preset=typescript-ls');
+  await expect(page.locator('.rf-app[data-workspace-owner="workspace"]')).toBeVisible({
+    timeout: OWNER_TIMEOUT,
+  });
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.locator('[data-action="open-launcher"] .rf-chip__name')).not.toHaveText(
+    'Node worker map scratch',
+  );
 });
 
 test('after a failed reopen another starter asks; Cancel keeps the scratch, Save then continue saves it', async ({
@@ -121,19 +135,20 @@ test('after a failed reopen another starter asks; Cancel keeps the scratch, Save
   await expect(dialog(page)).toHaveCount(0);
   await expectDirtyScratch(page, 'Project files');
 
-  // Save keeps the edits as a project; that project carries the same damaged
-  // repository, so its open fails and says so — the save itself stands.
+  // The saved copy carries the same damaged repository, so it does not open:
+  // the save stands and the page still continues to the picked starter.
   await pickFromLauncher(page, 'node-worker');
   await dialog(page).getByRole('button', { name: 'Save scratch, then continue' }).click();
   await dialog(page).locator('input.rf-dialog__input').fill('Rescued');
   await dialog(page).getByRole('button', { name: 'Save project' }).click();
-  await expect(
-    page.locator('.rf-toast', { hasText: 'Saved, but project open failed' }),
-  ).toBeVisible({ timeout: OWNER_TIMEOUT });
-  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.locator('[data-action="open-launcher"] .rf-chip__name')).toHaveText(
+    'Node worker map scratch',
+    { timeout: OWNER_TIMEOUT },
+  );
+  await expect(page.locator('.rf-app[data-workspace-owner="workspace"]')).toBeVisible();
   await showProjects(page);
   await expect(page.locator('.rf-pcard', { hasText: 'Rescued' })).toBeVisible();
-  await expect(scratchRow(page)).toHaveCount(0);
+  await expect(scratchRow(page).locator('.rf-scratch__dot')).toHaveCount(0);
 });
 
 test('after a failed reopen opening a saved project asks before leaving the dirty scratch', async ({
@@ -154,4 +169,86 @@ test('after a failed reopen opening a saved project asks before leaving the dirt
     timeout: OWNER_TIMEOUT,
   });
   await expect(page.locator('.rf-app[data-workspace-owner="workspace"]')).toBeVisible();
+});
+
+/** A release whose files for `template` differ: the page module answers with other bytes. */
+async function releaseChanges(page: Page, template: string, from: string, to: string) {
+  await page.route(`**/src/templates/${template}.ts*`, async (route) => {
+    const headers = { ...route.request().headers(), 'if-none-match': '' };
+    const response = await route.fetch({ headers });
+    const body = await response.text();
+    if (!body.includes(from)) throw new Error(`${template}.ts has no ${JSON.stringify(from)}`);
+    await route.fulfill({ response, body: body.replaceAll(from, to) });
+  });
+}
+
+test('a dirty scratch whose own starter changed since is never replaced by re-opening that starter', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  const marker = `same-starter-${Date.now()}`;
+  await openPresetForLane(page, 'cli-report');
+  await openShellTerminal(page);
+  await runTerminalLineSettled(page, `echo ${marker} > notes.txt`, OWNER_TIMEOUT);
+  await expect(page.locator('[data-action="open-launcher"][data-dirty="true"]')).toBeVisible();
+
+  await releaseChanges(page, 'cli-report', '# CLI report', '# CLI report, next release');
+  const failed = page.locator('.rf-toast[data-tone="error"]');
+  await page.goto('/?preset=cli-report');
+  await expect(failed).toBeVisible({ timeout: OWNER_TIMEOUT });
+  await expectDirtyScratch(page, 'CLI report');
+  await page.goto('/');
+  await expect(failed).toContainText('Project reopen failed', { timeout: OWNER_TIMEOUT });
+  await expect(failed).toHaveCount(0, { timeout: 10_000 });
+  await pickFromLauncher(page, 'cli-report');
+  await expect(failed).toBeVisible({ timeout: OWNER_TIMEOUT });
+  await expectDirtyScratch(page, 'CLI report');
+
+  await page.unroute('**/src/templates/cli-report.ts*');
+  await page.goto('/');
+  await openShellTerminal(page);
+  expect(await readActiveProjectText(page, 'notes.txt', OWNER_TIMEOUT)).toEqual({
+    exists: true,
+    text: marker,
+  });
+});
+
+// The lock lane refuses a cold install, so a dropped `lock=` cannot pass here.
+test('a lock= link keeps its lock through Discard and through Save scratch, then continue', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await dirtyScratch(page, 'project-files', 'discarded');
+  await page.goto(`/?preset=cli-report${presetLockQuery('cli-report')}`);
+  await expect(dialog(page)).toContainText('Discard unsaved scratch?', { timeout: OWNER_TIMEOUT });
+  await dialog(page).getByRole('button', { name: 'Discard & continue' }).click();
+  await expectTerminalContains(page, /\[cli\] completed with exit code 0/u, OWNER_TIMEOUT);
+
+  const marker = `kept-${Date.now()}`;
+  await openShellTerminal(page);
+  await runTerminalLineSettled(page, `echo ${marker} > notes.txt`, 30_000);
+  await expect(page.locator('[data-action="open-launcher"][data-dirty="true"]')).toBeVisible();
+  await page.goto(`/?preset=markdown-ssg${presetLockQuery('markdown-ssg')}`);
+  await expect(dialog(page)).toContainText('Discard unsaved scratch?', { timeout: OWNER_TIMEOUT });
+  await dialog(page).getByRole('button', { name: 'Save scratch, then continue' }).click();
+  await dialog(page).locator('input.rf-dialog__input').fill('Kept');
+  await dialog(page).getByRole('button', { name: 'Save project' }).click();
+  await expect(page.locator('.rf-livepill[data-state="running"]')).toBeVisible({
+    timeout: OWNER_TIMEOUT,
+  });
+  await expect(page).toHaveURL(/\/$/u);
+
+  // The starter's own build writes files, so leaving it asks too.
+  await expect(page.locator('[data-action="open-launcher"][data-dirty="true"]')).toBeVisible();
+  await showProjects(page);
+  await page.locator('.rf-pcard', { hasText: 'Kept' }).click();
+  await dialog(page).getByRole('button', { name: 'Discard & continue' }).click();
+  await expect(page.locator('[data-action="open-launcher"] .rf-chip__name')).toHaveText('Kept', {
+    timeout: OWNER_TIMEOUT,
+  });
+  await openShellTerminal(page);
+  expect(await readActiveProjectText(page, 'notes.txt', OWNER_TIMEOUT)).toEqual({
+    exists: true,
+    text: marker,
+  });
 });

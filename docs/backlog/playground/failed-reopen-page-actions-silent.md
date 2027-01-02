@@ -23,9 +23,10 @@ scratch `ACTIVE` and dirty, toast `Project reopen failed`. Evidence:
   unavailable…", `soon`.)
 - `Escape` leaves the launcher open, no close button: `closeLauncher` needs `bound() !== undefined`.
 
-Fixed by H71: the Discard guard covers this state and `?preset=` links (`leaveScratch`), and
-`Save as project` / `Save scratch, then continue` save the unopenable scratch (toast `Saved, but
-project open failed: …`) — saving is the way to keep a copy today.
+The Discard guard covers this state (`leaveScratch`), and the unopenable scratch can be saved
+(`Save as project`, `Save scratch, then continue`) — the way to keep a copy today, except when it
+fails to open because a release changed its starter's files: the owner refuses that save too
+(`scratchSaveMismatch`), so that scratch can be neither saved nor exported, only kept or discarded.
 
 H60 makes the `.git/config` case open; the page behaviour stays for any project that fails to
 open (e.g. `starter-initial-commit-git-refusal-keeps-project-closed.md`). Dedup: no item on page
