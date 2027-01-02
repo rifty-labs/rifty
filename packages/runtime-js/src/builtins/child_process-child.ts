@@ -77,6 +77,8 @@ interface ChildStreams {
   readonly stdin: Writable;
   readonly expose: readonly [boolean, boolean, boolean];
   readonly slots: number;
+  /** A same-realm child's output its parent reads through 'pipe': its end comes behind that (B44). */
+  readonly piped?: boolean;
 }
 
 export class ChildProcess extends EventEmitter {
@@ -144,6 +146,7 @@ export class ChildProcess extends EventEmitter {
     const direct = (run: () => void) => run();
     const queued = receiver?.deliverQueued ?? direct;
     const inline = receiver?.deliverInline ?? direct;
+    const ends = streams.piped ? (receiver?.deliverOutput ?? inline) : inline;
     const tick = this.#tick;
     const parentEnded = () =>
       receiver?.retired() ??
@@ -251,7 +254,7 @@ export class ChildProcess extends EventEmitter {
       if (receiver?.retired()) receiver.run(run);
       else if (defer) {
         deferTask(() => (receiver?.retired() ? receiver.run(run) : queued(run)), this.ownerProcess);
-      } else inline(run);
+      } else ends(run);
     };
     // The end of the channel and the exit are loop events of their own, in this order: a same-realm
     // child ends inside the turn that sent its last messages, a killed one inside `kill()`.

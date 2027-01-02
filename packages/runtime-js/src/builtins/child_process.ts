@@ -7,7 +7,8 @@
  */
 import { assertGuestAlive, atGuestDeath, createChildOutput } from '@riftydev/kernel/internal';
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, type Readable } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
@@ -487,6 +488,15 @@ function spawnViaSameRealm(
   const { Duplex, Writable } = processStreams(receiver.process);
   const stdout = createChildOutput(Duplex);
   const stderr = createChildOutput(Duplex);
+  // The one choice by sink (B44): an output the parent's program reads through 'pipe' keeps the child's order
+  // and its early end; any other kind, one to come too, goes `main`'s way.
+  const piped = {
+    stdout: stdio.outputs.stdout === 'pipe',
+    stderr: stdio.outputs.stderr === 'pipe',
+  };
+  // What a nested parent's reader throws is that process's: `deliverOutput` gives it to its owner.
+  const into = (stream: Readable) =>
+    receiver.owner ? bindFrame((chunk: unknown) => stream.push(chunk)) : pushInto(stream);
   const input = stdio.expose[0] ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore';
   const stdinPipe = new SameRealmStdinPipe(Writable, receiver, input);
   const parent = activeChildProcessContext();
@@ -519,9 +529,10 @@ function spawnViaSameRealm(
         ownHandle,
         inboundIpc: child.inboundIpc,
         parentConnected: () => child.connected,
-        stdoutPush: pushInto(stdout),
-        stderrPush: pushInto(stderr),
+        stdoutPush: piped.stdout ? into(stdout) : pushInto(stdout),
+        stderrPush: piped.stderr ? into(stderr) : pushInto(stderr),
         stdinPipe,
+        piped,
         outputs: childOutputs(terminal),
         federated: parent.federated,
       });
@@ -538,11 +549,18 @@ function spawnViaSameRealm(
     stderr,
     expose: stdio.expose,
     slots: stdio.slots,
+    piped: piped.stdout || piped.stderr,
   });
   for (const [name, source, target] of [
     ['stdout', stdout, stdio.stdout],
     ['stderr', stderr, stdio.stderr],
   ] as const) {
+    if (piped[name]) {
+      // Read in a turn of the parent's, behind its ticks, ahead of the child's end (B44).
+      const read = into(source);
+      handle.on(name, (chunk) => receiver.deliverOutput(() => read(chunk)));
+      continue;
+    }
     // At once: both outputs can be one file, in the order the child wrote.
     handle.on(name, target ? (chunk) => target.write(chunk) : pushInto(source));
     if (target?.hold) source.once('close', target.hold());

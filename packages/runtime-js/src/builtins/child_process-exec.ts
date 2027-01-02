@@ -93,6 +93,8 @@ export interface ExecScriptArgs {
   stdoutPush: (chunk: unknown) => void;
   stderrPush: (chunk: unknown) => void;
   stdinPipe: SameRealmStdinPipe;
+  /** An output its parent's program reads through 'pipe' (B44). */
+  piped: Readonly<Record<'stdout' | 'stderr', boolean>>;
   outputs: Outputs;
   /** Trusted parent realm authority inherited by this logical child. */
   federated: boolean;
@@ -109,17 +111,20 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   if (a.parent.abortPending) await new primordials.Promise<void>(enqueueMicrotask);
   if (a.io.signal.aborted) return a.stdinPipe.detach();
   let streamsClosed = false;
-  const writeStdout = (chunk: string | Uint8Array): void => {
-    if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stdout', chunk));
+  // A pipe: into it now, as an OS's, so an end in this turn keeps it; its parent reads it in a turn (`child_process.ts`).
+  const writer = (name: 'stdout' | 'stderr') => (chunk: string | Uint8Array) => {
+    if (streamsClosed) return;
+    if (a.piped[name]) a.io.write(name, chunk);
+    else a.parent.deliverInline(() => a.io.write(name, chunk));
   };
-  const writeStderr = (chunk: string | Uint8Array): void => {
-    if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stderr', chunk));
-  };
+  const writeStdout = writer('stdout');
+  const writeStderr = writer('stderr');
+  const end = (name: 'stdout' | 'stderr') => (a.piped[name] ? a.parent.deliverOutput : a.parent.deliverInline);
   const closeStreams = (): void => {
     if (streamsClosed) return;
     streamsClosed = true;
-    a.parent.deliverInline(() => a.stdoutPush(null));
-    a.parent.deliverInline(() => a.stderrPush(null));
+    end('stdout')(() => a.stdoutPush(null));
+    end('stderr')(() => a.stderrPush(null));
   };
   let finished = false;
   const finish = (exitCode: number): void => {

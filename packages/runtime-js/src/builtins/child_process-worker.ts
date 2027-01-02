@@ -3,6 +3,7 @@
 import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import type { ChildCommandStdinReader } from './child_process-commands.ts';
+import type { OutputKind } from './child_process-output-kind.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
 import { writeBytesAt } from './fs-fd-sync.ts';
 import { type FdRecord, fdTable, letGo, onHeldFile } from './fs-fd.ts';
@@ -64,6 +65,7 @@ export interface ParentStdio {
 export interface WorkerStdioPlan {
   readonly ipc: boolean;
   readonly expose: readonly [boolean, boolean, boolean];
+  readonly outputs: Readonly<Record<'stdout' | 'stderr', OutputKind>>;
   readonly slots: number;
   readonly stdin?: ReadableSource;
   readonly stdout?: WritableTarget;
@@ -342,24 +344,27 @@ function input(
   return { expose: false, source };
 }
 
-function output(
-  entry: SpawnStdioEntry,
-  inherited: ParentStdio,
-  fd: 1 | 2,
-): { expose: boolean; target?: WritableTarget } {
-  if (entry == null || entry === 'pipe') return { expose: true };
+interface OutputPlan {
+  readonly expose: boolean;
+  readonly kind: OutputKind;
+  readonly target?: WritableTarget;
+}
+
+function output(entry: SpawnStdioEntry, inherited: ParentStdio, fd: 1 | 2): OutputPlan {
+  if (entry == null || entry === 'pipe') return { expose: true, kind: 'pipe' };
   const from = entry === 'inherit' ? fd : entry;
   if (from === 1 || from === 2) {
     return {
       expose: false,
+      kind: 'inherited',
       target: inheritedWritable(from === 1 ? inherited.stdout : inherited.stderr, from),
     };
   }
   if (typeof entry === 'number' && entry > 2) {
     const file = fdTable.get(entry);
-    if (file?.writable) return { expose: false, target: sharedFile(file) };
+    if (file?.writable) return { expose: false, kind: 'file', target: sharedFile(file) };
   }
-  if (entry === 'ignore') return { expose: false };
+  if (entry === 'ignore') return { expose: false, kind: 'ignore' };
   if (entry === 'ipc' || entry === 'overlapped' || typeof entry === 'number') {
     return unsupportedStdio(entry, fd);
   }
@@ -367,9 +372,11 @@ function output(
   const target = writable(entry);
   if (!target) return invalidStdio(entry, `fd ${fd} requires a writable stream`);
   const source = (entry as { [OUTPUT_FD]?: OutputFdSource })[OUTPUT_FD];
-  if (source) return { expose: false, target: sharedOutput(source) };
+  if (source) return { expose: false, kind: 'inherited', target: sharedOutput(source) };
   const file = fdTable.get((entry as { fd?: unknown }).fd as number);
-  return { expose: false, target: file ? sharedFile(file) : target };
+  return file
+    ? { expose: false, kind: 'file', target: sharedFile(file) }
+    : { expose: false, kind: 'stream', target };
 }
 
 /** An fd or a `fs.WriteStream` as a child’s: its open file, at its offset, also when this program is dead. */
@@ -433,6 +440,7 @@ export function resolveWorkerStdio(
   return {
     ipc,
     expose: [inPlan.expose, outPlan.expose, errPlan.expose],
+    outputs: { stdout: outPlan.kind, stderr: errPlan.kind },
     // Node skips holes.
     slots: Math.max(3, stdio.filter(() => true).length),
     ...(inPlan.source === undefined ? {} : { stdin: inPlan.source }),

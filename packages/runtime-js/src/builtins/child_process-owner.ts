@@ -1,3 +1,4 @@
+import { turnMustWait } from '@riftydev/io/internal';
 import { runNodeCallback } from './node-callback.ts';
 import {
   type ActiveNodeProcessBootstrap,
@@ -68,10 +69,22 @@ export function captureParent() {
   };
   // A synchronous caller (e.g. a child writing to its parent) must not catch the throw.
   const deliverInline = (fn: () => void) => runNodeCallback(deliverQueued, fn);
+  // What the parent reads through a 'pipe' and the child's end, in the order made: none overtakes one still
+  // waiting for its turn, as the child's end from its own tick did its output (B44).
+  let waiting = 0;
+  const deliverOutput = (fn: () => void) => {
+    const again = () => {
+      waiting--;
+      deliverInline(fn);
+    };
+    if (!turnMustWait(again, waiting > 0)) return deliverInline(fn);
+    waiting++;
+  };
   return {
     run,
     deliverQueued,
     deliverInline,
+    deliverOutput,
     owner,
     process,
     current,
