@@ -35,3 +35,31 @@ H60 makes the `.git/config` case open; the page behaviour stays for any project 
 open (e.g. `starter-initial-commit-git-refusal-keeps-project-closed.md`). Dedup: no item on page
 actions without a bound project or on closed-project export (searched `Save as project`,
 `Discard`, `onPickStarter`, `confirmSave`, `export` in `docs/backlog/`, traps, §Declined).
+
+## Re-run on main `6221840470` (H71)
+
+Chromium, Playground COI (probe `H71/h71-probe.spec.ts`, logs `probe-main-log*.txt` in the fixes-3 evidence). Cause on
+this main (H60 merged): scratch `project-files`, terminal `echo <marker> > notes.txt; rm .git/HEAD`, reload → toast
+`Project reopen failed: Playground project session-tools construction and cleanup failed`, launcher, `bound()` unset.
+The data is still there at this point: the scratch row shows the dirty dot and `edited just now · not yet saved`,
+`ACTIVE`; a second reload gives the same state. `store.dirty()` reads the catalog, not `bound()` (by reading). Loss
+happens only at a later page action:
+
+| Action (unbound, dirty scratch) | User sees | Data |
+|---|---|---|
+| New from starter, other (`cli-report`), launcher (palette: same `onPickStarter`, by reading) | no dialog, `New scratch from CLI report` | **scratch replaced, `notes.txt` gone** |
+| New from starter, same (`project-files`) | `Starter open failed: …(same)` | kept (owner `preserveDirtySameStarter`) |
+| Open scratch (`Open`) | `Project switch failed: …(same)` | kept |
+| Open saved project `Alpha`, launcher (palette: same `onLauncherSwitch`, by reading) | no dialog (bound: `Discard unsaved scratch?`), Alpha opens | kept in storage, no longer active (row `Switch to`) |
+| …then New from starter, other, from Alpha | no dialog, `New scratch from CLI report` | **scratch replaced, `notes.txt` gone**: nothing ever asked |
+| Save as project → name → Save project | dialog stays, no toast (10 s) | kept, not saved |
+| Export archive | unreachable: `.rf-launcher__veil` takes the click on the storage badge (`[data-storage-badge]`), `Escape` keeps the launcher open; palette item blocked `Project unavailable` | — |
+| Reload | same failure, same state | kept |
+| Reset | scratch row has no row menu | — |
+| Terminal / editor / preview | editor and preview not mounted (`Show when={bound()}`, by reading); the terminal strip under the launcher veil | — |
+
+Code: both Discard guards key the dirty scratch on `bound()?.context.plan`, so both skip when unbound:
+`onPickStarter` (`current?.id === 'scratch'`) and `onLauncherSwitch` (`bound()?.context.plan.id === 'scratch'`),
+`playground-app.tsx`; `store.dirty()` alone already means "active scratch dirty". In the dialog, `Save scratch, then
+continue` would reach `confirmSave`, which returns when unbound: the dialog could only keep the data (Cancel), not
+save it. A `?preset=` link replaces a dirty scratch with no failure at all: `playground/preset-deep-link-replaces-dirty-scratch`.
