@@ -11,8 +11,9 @@ code: [packages/shell/src/commands/cp.ts, packages/shell/src/commands/mv.ts, pac
 ## Destroys data today (first in acceptance)
 
 Pre-existing on `main` (`a1adfb9df`) and unchanged on PR #773 (`t3/shell-cp-mv-same-entry`); pinned
-as declared rows in `packages/shell/tests/cp-mv-same-entry-declared.test.ts` (live GNU bash 5.2.21,
-coreutils 9.4, `LC_ALL=C`, seed tree `D/f[600]="old" D/l@../g D/d[755]/ D/d/a[644]="old-a" d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ f[640]="f" g[644]="g" l@f ld@d`).
+as declared rows in `packages/shell/tests/cp-mv-same-entry-declared.test.ts` (GNU bash 5.3.9,
+coreutils 9.4 as recorded in `packages/shell/fixtures/cp-mv-same-entry/linux.json`, live only where the
+host's tools are those versions, `_gnu-recorded.ts`; `LC_ALL=C`, seed tree `D/f[600]="old" D/l@../g D/d[755]/ D/d/a[644]="old-a" d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ f[640]="f" g[644]="g" l@f ld@d`).
 
 ### Colliding destination basenames (`will not overwrite just-created`)
 

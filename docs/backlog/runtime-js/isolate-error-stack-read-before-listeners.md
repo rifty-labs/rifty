@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "The isolate host reads the `stack` of an ES module entry's error or an unhandled rejection before the process listeners"
 created: 2027-01-01
-why: "Audit B28 (S4): the stack keeps the message it had at the throw, a listener's `err.message = …` is missing from `err.stack`, and a `stack` getter runs before the listeners (status 42 where Node exits 0)"
+why: "Audit B28 (S4): the stack keeps the message it had at the throw, a listener's `err.message = …` is missing from `err.stack`, and a `stack` getter runs before the listeners (status 42 where Node exits 0, and 1 where Node's report lets the getter's 42 stand)"
 sources: [docs/backlog/runtime-js/reference/isolate-error-stack-read-before-listeners/probe-output.txt, docs/backlog/runtime-js/reference/isolate-error-stack-read-before-listeners/probe2-output.txt, docs/backlog/runtime-js/reference/isolate-error-stack-read-before-listeners/probe3-output.txt, docs/backlog/runtime-js/reference/isolate-error-stack-read-before-listeners/parity-case/output.txt, docs/public/compat/isolate-host.md]
 code: [packages/runtime-js/src/internal/throw-place.ts, packages/runtime-js/src/internal/error-stack-hook.ts, packages/runtime-js/src/builtins/node-entry-main.ts, packages/runtime-js/src/internal/realm-error-traps.ts, packages/runtime-js/src/builtins/node-entry.ts]
 ---
@@ -38,6 +38,23 @@ that sets `message` and then reads `stack`: Node `Error: updated`, `.mjs` `Error
 `probe3.mjs`, same build: that getter on a rejection's reason, handled by `uncaughtException` (a rejected
 `await`) or by `unhandledRejection` (`Promise.reject(e)`): Node `handled`, 0; rifty `stack getter ran`,
 `handled`, 42 in all six (`.mjs`, `.cjs`, `-e`).
+
+The mirror, no listener (PR #2291's review, 2027-01-01, isolate-host built from main of that day; Node
+v24.16.0). `G` = `let n = 0; const e = new Error('x'); Object.defineProperty(e, 'stack', { configurable: true,
+get() { n++; process.exitCode = 42; console.log('getter', n); return 'S' + n; } });`. Node's report sets
+status 1, then reads `stack` (the getter runs, 42 wins); here the getter ran before the report, which
+then sets 1:
+
+| program | Node | rifty |
+|---|---|---|
+| `G` + `Promise.reject(e)` (`.mjs`, `.cjs`, `-e`) | getter 1–3, report `[S3]`, 42 | getter 1 (isolated-vm's copy), report `[S1]`, 1 |
+| `G` with `exitCode = 42` on its first read only, + `throw e` (`.mjs`) | getter 1–3, 42 | getter 1–4, report `[S4]`, 1 |
+| the same, `.cjs` | getter 1–3, 42 | as Node |
+
+Node: `process.exitCode = 42` set before `Promise.reject(new Error('x'))` or a throw gives 1 (re-checked
+2027-01-02, Node v24.16.0), so only an exit code set during the report survives. All rows re-run
+2027-01-02 on main e2eef18c57: the same. Cause: the rejection row is isolated-vm's copy
+(`distribution/isolate-host-rejection-reason-copy`), the `.mjs` throw row `noteRejection` (below).
 
 Other tiers:
 

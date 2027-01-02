@@ -19,7 +19,13 @@ Ctrl-C while a `bash` without an INT trap waits for a program: as `bash ./x` on 
 | `trap 'rm -f lk' EXIT; touch lk; node h.cjs` | the trap runs, `lk` is gone, whatever `h` makes of the key | no trap, `lk` stays |
 | `node h.cjs; echo rest`, `h` catches the key and exits 0 | goes on: `rest`, its own status | ends with 130 |
 
-dash does neither, and rifty reads as dash. One cause by the code, not traced in a run: `runForegroundSh` marks the
+In a program's `sh -c` (`child_process`) the hook's bash does not hear the group's INT at all: it is no process of the
+machine's. `trap 'rm -f lk; exit 1' INT; node h.cjs; echo rest`: bash
+5.3.9 runs the trap; rifty does not, and under an outer `trap … INT` goes on to `rest` and the commit is made (two declared
+rows in `tests/integration/shell-command-in-child-sh.parity.test.ts`). Any bash such a `sh -c` starts is the same: `sh -c "trap
+'echo ts' INT; bash -c 'git commit …; echo in=$?'; echo st=$?"`: bash dies of the key, `st=130`; rifty's goes on, `st=0`.
+
+dash does neither of the two above, and rifty reads as dash. One cause by the code, not traced in a run: `runForegroundSh` marks the
 `sh` dead at the key (`died`) whichever shell it is; bash decides by how the program ended.
 It holds up another gap. Under `trap '' INT` git 2.53 gives INT back to a commit's hook (not to a push's) and npx to
 its program: `#!/bin/bash`, `trap 'echo caught; exit 1' INT; node h.cjs` runs the trap there, so `sh -c "trap '' INT; git

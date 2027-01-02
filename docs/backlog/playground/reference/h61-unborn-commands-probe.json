@@ -1,0 +1,152 @@
+{
+  "checkout --orphan": {
+    "steps": [
+      {
+        "line": "git checkout --orphan x",
+        "exit": 128,
+        "out": "Not implemented: git.checkout.orphan"
+      }
+    ],
+    "refAfter": "refs/heads/main:ok",
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
+  },
+  "switch --orphan": {
+    "steps": [
+      {
+        "line": "git switch --orphan x",
+        "exit": 128,
+        "out": "Not implemented: git.switch.orphan"
+      }
+    ],
+    "refAfter": "refs/heads/main:ok",
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
+  },
+  "init again": {
+    "steps": [
+      {
+        "line": "git init",
+        "exit": 0,
+        "out": "Reinitialized existing Git repository in /.rifty/workbench/v2/projects/p/tree/.git/"
+      }
+    ],
+    "refAfter": "refs/heads/main:ok",
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
+  },
+  "init -b other again": {
+    "steps": [
+      {
+        "line": "git init -b other",
+        "exit": 0,
+        "out": "Reinitialized existing Git repository in /.rifty/workbench/v2/projects/p/tree/.git/\nwarning: re-init: ignored --initial-branch=other"
+      }
+    ],
+    "refAfter": "refs/heads/main:ok",
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
+  },
+  "branch -D current": {
+    "steps": [
+      {
+        "line": "git branch -D main",
+        "exit": 1,
+        "out": "error: cannot delete branch 'main' used by worktree at '/.rifty/workbench/v2/projects/p/tree'"
+      }
+    ],
+    "refAfter": "refs/heads/main:ok",
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
+  },
+  "branch -d current": {
+    "steps": [
+      {
+        "line": "git branch -d main",
+        "exit": 1,
+        "out": "error: cannot delete branch 'main' used by worktree at '/.rifty/workbench/v2/projects/p/tree'"
+      }
+    ],
+    "refAfter": "refs/heads/main:ok",
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
+  },
+  "update-ref -d": {
+    "steps": [
+      {
+        "line": "git update-ref -d refs/heads/main",
+        "exit": 128,
+        "out": "git: 'update-ref' is not implemented in rifty (browser git subset — see docs/public/compat/git.md)"
+      }
+    ],
+    "refAfter": "refs/heads/main:ok",
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
+  },
+  "symbolic-ref HEAD": {
+    "steps": [
+      {
+        "line": "git symbolic-ref HEAD refs/heads/new",
+        "exit": 128,
+        "out": "Not implemented: git.symbolic-ref.write"
+      }
+    ],
+    "refAfter": "refs/heads/main:ok",
+    "reopened": ["ok | refs/heads/main:ok | index:true | starter:none | log:two<one"]
+  },
+  "checkout -B": {
+    "steps": [
+      {
+        "line": "git checkout -B y HEAD",
+        "exit": 0,
+        "out": "Switched to a new branch 'y'"
+      }
+    ],
+    "refAfter": "refs/heads/y:ok",
+    "reopened": ["ok | refs/heads/y:ok | index:true | starter:none | log:two<one"]
+  },
+  "rm -rf .git && git init": {
+    "steps": [
+      {
+        "line": "rm -rf .git",
+        "exit": 0,
+        "out": ""
+      },
+      {
+        "line": "git init",
+        "exit": 0,
+        "out": "Initialized empty Git repository in /.rifty/workbench/v2/projects/p/tree/.git/"
+      },
+      {
+        "line": "git config user.name A",
+        "exit": 0,
+        "out": ""
+      },
+      {
+        "line": "git config user.email a@b",
+        "exit": 0,
+        "out": ""
+      }
+    ],
+    "refAfter": "refs/heads/main:MISSING",
+    "reopened": [
+      "ok | refs/heads/main:MISSING | index:false | starter:NEW ROOT COMMIT | log:Initial commit"
+    ]
+  },
+  "no commits yet: switch -c": {
+    "steps": [
+      {
+        "line": "rm -rf .git",
+        "exit": 0,
+        "out": ""
+      },
+      {
+        "line": "git init",
+        "exit": 0,
+        "out": "Initialized empty Git repository in /.rifty/workbench/v2/projects/p/tree/.git/"
+      },
+      {
+        "line": "git switch -c x",
+        "exit": 0,
+        "out": "Switched to a new branch 'x'"
+      }
+    ],
+    "refAfter": "refs/heads/x:MISSING",
+    "reopened": [
+      "ok | refs/heads/x:MISSING | index:false | starter:NEW ROOT COMMIT | log:Initial commit"
+    ]
+  }
+}

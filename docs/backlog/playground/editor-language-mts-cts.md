@@ -6,7 +6,7 @@ created: 2027-01-01
 why: "`languageForPath` maps `ts`/`tsx` and `js`/`cjs`/`mjs`/`jsx` but not `mts`/`cts`, so a `vite.config.mts` or a `.cts` module opens without TypeScript highlighting and the status bar says Plain text"
 user_story: As a Playground user editing `vite.config.mts`, I want it shown as TypeScript, but today it opens as Plain text
 sources: [docs/backlog/playground/reference/editor-language-mts-cts/probe.spec.ts]
-code: [apps/playground/src/components/editor-host-core.ts, apps/playground/src/components/StatusBar.tsx]
+code: [apps/playground/src/components/editor-host-core.ts, apps/playground/src/components/StatusBar.tsx, apps/playground/src/glue/file-tree.ts]
 ---
 
 ## Context
@@ -27,7 +27,11 @@ for `mts`/`cts`. Probe: `reference/editor-language-mts-cts/probe.spec.ts`
 (copy into `tests/e2e/`).
 Not `status-language-before-editor.md`: that label is wrong only until the editor shows the file.
 
-Repair size (estimate, not tried): `case 'mts'` and `case 'cts'` beside `ts`, plus a test.
+Same gap, read from code on main `bbd24cd9be` (not run): `fileCategory` (`glue/file-tree.ts`) has no
+`mts`/`cts` either, so the file-tree glyph (`FileGlyph.tsx`) and the tab badge (`EditorTabs.tsx`) of such a file
+are the generic `file`, not `TS`; `mjs`/`cjs` get `JS`.
+
+Repair size (estimate, not tried): `case 'mts'` and `case 'cts'` beside `ts` in both switches, plus a test.
 
 ## Next
 

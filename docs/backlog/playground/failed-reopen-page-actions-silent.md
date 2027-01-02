@@ -5,7 +5,7 @@ title: After a failed reopen, the scratch cannot be exported and the launcher ca
 created: 2027-01-02
 why: With no bound project the launcher stays over the page and export needs a bound project, so a scratch that cannot open cannot be exported
 user_story: As a developer whose scratch project fails to reopen, I want to download a copy of it, but today export is unavailable and the launcher cannot be dismissed.
-sources: [docs/backlog/playground/reference/h60-failed-reopen-evidence.md, H60 (fix manager 2, 2027-01-02), H71 (fix manager 3, 2027-01-02)]
+sources: [docs/backlog/playground/reference/h60-failed-reopen-evidence.md, H60 (fix manager 2, 2027-01-02), H71 (fix manager 3, 2027-01-02), review of #2353]
 code: [apps/playground/src/adapters/playground-app.tsx, apps/playground/src/components/ProjectsTab.tsx]
 ---
 
@@ -21,6 +21,13 @@ scratch `ACTIVE` and dirty, toast `Project reopen failed`. Evidence:
   (`archiveBlock` needs `bound()`); the scratch row has no row menu (`ProjectsTab.tsx`). (A closed
   saved project's row menu shows a separate declared gap: "Direct export of a closed project is
   unavailable…", `soon`.)
+- Row menu of a saved project that is active but failed to open (review of #2353, read from code on
+  main `bbd24cd9be`, not run): `Export archive` is disabled with the wrong reason — subtitle `Stop
+  the server in Terminal`, title `Stop the separate server in Terminal before exporting.`
+  (`ProjectsTab.tsx:268-282`). The page passes only `archiveBlocked={exportBlocked()}`
+  (`playground-app.tsx:1809`), a boolean; the reason `archiveBlock` returns first here, `Project
+  unavailable` (`:1135`), is dropped, and `ownerBlocked` (`projectAdmissionBlocked()`) is false once
+  the owner is ready.
 - `Escape` leaves the launcher open, no close button: `closeLauncher` needs `bound() !== undefined`.
 
 The Discard guard covers this state (`leaveScratch`), and the unopenable scratch can be saved
