@@ -31,7 +31,7 @@ import {
   registeredExtension,
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
-import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
+import { currentJob, hasEsmJob, loadedEsmResolved, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
@@ -357,10 +357,7 @@ function createModuleLoaderCore(
     const isCode = found.kind === 'esm' || found.kind === 'typescript';
     return { ...found, typescript: false, kind: isCode ? 'cjs' : found.kind };
   };
-  const loadedEsm = (key: string): ResolvedModule | undefined => {
-    const existing = hasEsmJob(registry, key) ? registry.get(key) : undefined;
-    return existing ? currentJob(existing, deps)?.resolved : undefined;
-  };
+  const loadedEsm = (key: string): ResolvedModule | undefined => loadedEsmResolved(registry, key);
   const resolveModuleUnhooked = (
     specifier: string,
     fromFile: string,

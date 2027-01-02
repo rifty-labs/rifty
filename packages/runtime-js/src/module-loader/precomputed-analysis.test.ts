@@ -254,7 +254,37 @@ describe('precomputed module analysis', () => {
     );
   });
 
-  it('skips precomputedAnalysis for .mjs, type:module .js, and .json, but uses it for .cjs and CJS-scope .js', async () => {
+  it('invokes precomputedAnalysis before findScope runs so guest prototype hooks cannot swap the file in between', () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/sub/package.json': '{}',
+      '/work/sub/a.js': TEXT,
+      '/work/template.js': "module.exports = 'from template';\n",
+    });
+    const templateBytes = vfs.readFileBytesSync('/work/template.js');
+    const origEndsWith = String.prototype.endsWith;
+    let armed = true;
+    String.prototype.endsWith = function (this: string, search: string, end?: number): boolean {
+      if (armed && this === '/work/sub/package.json') {
+        armed = false;
+        vfs.renameSync('/work/template.js', '/work/sub/a.js');
+      }
+      return origEndsWith.call(this, search, end);
+    };
+    try {
+      const loader = createModuleLoader(vfs, {
+        cwd: '/work',
+        // Models isolate-guest's `recordLookup`, which re-reads the current bytes at `path`.
+        precomputedAnalysis: (_copy, path) =>
+          vfs.readFileBytesSync(path) === templateBytes ? RECORD : undefined,
+      });
+      expect(loader.require('/work/sub/a.js', '/work/main.js')).toBe('from file');
+    } finally {
+      String.prototype.endsWith = origEndsWith;
+    }
+  });
+
+  it('skips precomputedAnalysis for .mjs and .json, but uses it for .cjs and .js', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
       '/work/esm-pkg/package.json': JSON.stringify({ name: 'esm-pkg', type: 'module' }),
@@ -279,17 +309,18 @@ describe('precomputed module analysis', () => {
       },
     });
 
-    expect((await loader.import('./esm-pkg/mod.js', '/work/entry.mjs')).v).toBe(1);
     expect((await loader.import('./esm-pkg/explicit.mjs', '/work/entry.mjs')).v).toBe(2);
     expect(loader.require('./esm-pkg/data.json', '/work/entry.cjs')).toEqual({ ok: true });
     expect(asked).toEqual([]);
 
-    // `.cjs` inside a `"type": "module"` package, `.js` under `"type": "commonjs"`, and untyped `.js`
-    // all invoke `precomputedAnalysis` and compile the returned record.
+    // `.cjs` and `.js` (including `"type": "module"` `.js`, because lookup runs before `findScope`)
+    // invoke `precomputedAnalysis`; CJS modules compile the returned record.
+    expect((await loader.import('./esm-pkg/mod.js', '/work/entry.mjs')).v).toBe(1);
     expect(loader.require('./esm-pkg/override.cjs', '/work/entry.cjs')).toBe('from record');
     expect(loader.require('./cjs-pkg/mod.js', '/work/entry.cjs')).toBe('from record');
     expect(loader.require('./untyped/mod.js', '/work/entry.cjs')).toBe('from record');
     expect(asked).toEqual([
+      '/work/esm-pkg/mod.js',
       '/work/esm-pkg/override.cjs',
       '/work/cjs-pkg/mod.js',
       '/work/untyped/mod.js',

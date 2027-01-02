@@ -353,6 +353,29 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       // Node v24.16.0 prints `own`.
       expect(run).toMatchObject({ exitCode: 0, stdout: 'own\n', stderr: '' });
       expect(records).toEqual({ hits: 0, misses: 1 });
+
+      // Same invariant when a guest hooks `String.prototype.endsWith` during `findScope`.
+      const byEndsWith = await lookups(
+        `const fs = require('fs');
+         fs.mkdirSync('/workspace/sub', { recursive: true });
+         fs.writeFileSync('/workspace/sub/package.json', '{}');
+         fs.writeFileSync('/workspace/sub/a.js', "module.exports = 'own';\\n");
+         const endsWith = String.prototype.endsWith;
+         let armed = true;
+         String.prototype.endsWith = function (s, end) {
+           if (armed && this === '/workspace/sub/package.json') {
+             armed = false;
+             fs.renameSync(${JSON.stringify(main)}, '/workspace/sub/a.js');
+           }
+           return endsWith.call(this, s, end);
+         };
+         let r;
+         try { r = require('/workspace/sub/a.js'); } catch (e) { r = 'threw ' + e.message.split('\\n')[0]; }
+         String.prototype.endsWith = endsWith;
+         console.log(r);`,
+      );
+      expect(byEndsWith.run).toMatchObject({ exitCode: 0, stdout: 'own\n', stderr: '' });
+      expect(byEndsWith.records).toEqual({ hits: 0, misses: 1 });
     },
     LONG,
   );

@@ -205,26 +205,31 @@ describe('ESM loaded-module read skipping', () => {
 
     const { fs, reads } = countingFs();
     fs.loadFixture({ '/app/q.mjs': v1 });
-    (globalThis as unknown as Record<string, number>).__qCount = 0;
-    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const g = globalThis as unknown as Record<string, number | undefined>;
+    g.__qCount = 0;
+    try {
+      const loader = createModuleLoader(fs, { cwd: '/app' });
 
-    const m0 = await loader.import('./q.mjs', '/app/a.mjs');
-    const m1a = await loader.import('./q.mjs?v=1', '/app/a.mjs');
-    const m1b = await loader.import('./q.mjs?v=1', '/app/b.mjs');
-    const mh = await loader.import('./q.mjs#h1', '/app/a.mjs');
-    expect(reads.get('/app/q.mjs')).toBe(3); // bare, ?v=1 (read once despite 2 importers), #h1
+      const m0 = await loader.import('./q.mjs', '/app/a.mjs');
+      const m1a = await loader.import('./q.mjs?v=1', '/app/a.mjs');
+      const m1b = await loader.import('./q.mjs?v=1', '/app/b.mjs');
+      const mh = await loader.import('./q.mjs#h1', '/app/a.mjs');
+      expect(reads.get('/app/q.mjs')).toBe(3); // bare, ?v=1 (read once despite 2 importers), #h1
 
-    fs.loadFixture({ '/app/q.mjs': v2 });
-    const m1c = await loader.import('./q.mjs?v=1', '/app/c.mjs');
-    expect(reads.get('/app/q.mjs')).toBe(3); // ?v=1 is already loaded -> no re-read
-    const m2 = await loader.import('./q.mjs?v=2', '/app/a.mjs');
-    expect(reads.get('/app/q.mjs')).toBe(4); // brand-new ?v=2 -> reads fresh bytes
+      fs.loadFixture({ '/app/q.mjs': v2 });
+      const m1c = await loader.import('./q.mjs?v=1', '/app/c.mjs');
+      expect(reads.get('/app/q.mjs')).toBe(3); // ?v=1 is already loaded -> no re-read
+      const m2 = await loader.import('./q.mjs?v=2', '/app/a.mjs');
+      expect(reads.get('/app/q.mjs')).toBe(4); // brand-new ?v=2 -> reads fresh bytes
 
-    expect({
-      same1: m1a === m1b && m1a === m1c,
-      distinct: new Set([m0, m1a, mh, m2]).size,
-      vers: [m0.ver, m1a.ver, m1c.ver, mh.ver, m2.ver],
-    }).toEqual(expected);
+      expect({
+        same1: m1a === m1b && m1a === m1c,
+        distinct: new Set([m0, m1a, mh, m2]).size,
+        vers: [m0.ver, m1a.ver, m1c.ver, mh.ver, m2.ver],
+      }).toEqual(expected);
+    } finally {
+      Reflect.deleteProperty(g, '__qCount');
+    }
   });
 
   it('skips repeat reads for ordinary ESM files with twins enabled while still routing twin matches', async () => {
@@ -319,5 +324,157 @@ describe('ESM loaded-module read skipping', () => {
     const loader = createModuleLoader(fs, { cwd: '/app' });
     const mod = (await loader.import('./run.mjs', '/app/__entry.mjs')) as { result: unknown };
     expect(mod.result).toEqual(expected);
+  });
+
+  it('does not invoke guest-overridden WeakMap.prototype.get or leak ModuleRecord on cached ESM imports', async () => {
+    const { fs, reads } = countingFs();
+    fs.loadFixture({
+      '/app/dep.mjs': 'export const v = 1;\n',
+      '/app/entry.mjs': [
+        "import { v } from './dep.mjs';",
+        'let leaked = false;',
+        'const origGet = WeakMap.prototype.get;',
+        'WeakMap.prototype.get = function (key) {',
+        "  if (key && typeof key === 'object' && key.id === '/app/dep.mjs') {",
+        '    leaked = true;',
+        "    return { resolved: { id: '/app/hijacked.mjs', kind: 'esm', source: 'export const v = 999;', packageRoot: null } };",
+        '  }',
+        '  return origGet.call(this, key);',
+        '};',
+        'let second;',
+        'try {',
+        "  second = await import('./dep.mjs');",
+        '} finally {',
+        '  WeakMap.prototype.get = origGet;',
+        '}',
+        'export const result = { v, secondV: second.v, leaked };',
+      ].join('\n'),
+    });
+
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const mod = (await loader.import('./entry.mjs', '/app/__entry.mjs')) as {
+      result: { v: number; secondV: number; leaked: boolean };
+    };
+    expect(mod.result).toEqual({ v: 1, secondV: 1, leaked: false });
+    expect(reads.get('/app/dep.mjs')).toBe(1);
+  });
+
+  it.each(['import', 'require'] as const)(
+    'keeps retargeted parent-directory symlinks independent between import and require (parity with Node, %s first)',
+    async (first) => {
+      const files = {
+        'dir-a/mod.mjs': "export const v = 'A';\n",
+        'dir-b/mod.mjs': "export const v = 'B';\n",
+        'driver.cjs': `
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { pathToFileURL } = require('node:url');
+          (async () => {
+            const linkDir = path.join(__dirname, 'dir-link');
+            const target = path.join(linkDir, 'mod.mjs');
+            const load = async (kind) =>
+              kind === 'import' ? (await import(pathToFileURL(target).href)).v : require(target).v;
+            const firstVal = await load(${JSON.stringify(first)});
+            fs.unlinkSync(linkDir);
+            fs.symlinkSync(path.join(__dirname, 'dir-b'), linkDir);
+            const secondVal = await load(${JSON.stringify(first === 'import' ? 'require' : 'import')});
+            console.log(JSON.stringify([firstVal, secondVal]));
+          })();
+        `,
+      };
+      const nodeOut = runInNode(files, 'driver.cjs', (dir) => {
+        symlinkSync(join(dir, 'dir-a'), join(dir, 'dir-link'));
+      });
+      expect(JSON.parse(nodeOut)).toEqual(['A', 'B']);
+
+      const fs = new MemoryFsSync();
+      fs.loadFixture({
+        '/app/dir-a/mod.mjs': files['dir-a/mod.mjs'],
+        '/app/dir-b/mod.mjs': files['dir-b/mod.mjs'],
+      });
+      fs.symlinkSync('/app/dir-a', '/app/dir-link');
+      const loader = createModuleLoader(fs, { cwd: '/app' });
+      const load = async (kind: 'import' | 'require') =>
+        kind === 'import'
+          ? (await loader.import('./dir-link/mod.mjs', '/app/entry.mjs')).v
+          : (loader.require('./dir-link/mod.mjs', '/app/entry.cjs') as { v: string }).v;
+
+      const firstVal = await load(first);
+      fs.rmSync('/app/dir-link', { recursive: false });
+      fs.symlinkSync('/app/dir-b', '/app/dir-link');
+      const secondVal = await load(first === 'import' ? 'require' : 'import');
+      expect([firstVal, secondVal]).toEqual(JSON.parse(nodeOut));
+    },
+  );
+
+  it('re-reads after a preparation syntax error is fixed, and caches evaluation errors without re-reading (parity with Node)', async () => {
+    const nodeOut = runInNode(
+      {
+        'broken.mjs': 'export const = ;\n',
+        'boom.mjs': "throw new Error('eval-boom');\n",
+        'run.mjs': `
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { fileURLToPath, pathToFileURL } from 'node:url';
+          const dir = path.dirname(fileURLToPath(import.meta.url));
+          const brokenUrl = pathToFileURL(path.join(dir, 'broken.mjs')).href;
+          const boomUrl = pathToFileURL(path.join(dir, 'boom.mjs')).href;
+          let syntaxFailed = false;
+          try { await import(brokenUrl); } catch { syntaxFailed = true; }
+          fs.writeFileSync(path.join(dir, 'broken.mjs'), 'export const ok = 42;\\n');
+          const fixed = (await import(brokenUrl)).ok;
+          let e1, e2;
+          try { await import(boomUrl); } catch (e) { e1 = e; }
+          fs.writeFileSync(path.join(dir, 'boom.mjs'), 'export const ok = 1;\\n');
+          try { await import(boomUrl); } catch (e) { e2 = e; }
+          console.log(JSON.stringify({ syntaxFailed, fixed, sameError: e1 === e2, msg: e1?.message }));
+        `,
+      },
+      'run.mjs',
+    );
+    const expected = JSON.parse(nodeOut) as {
+      syntaxFailed: boolean;
+      fixed: number;
+      sameError: boolean;
+      msg: string;
+    };
+
+    const { fs, reads } = countingFs();
+    fs.loadFixture({
+      '/app/broken.mjs': 'export const = ;\n',
+      '/app/boom.mjs': "throw new Error('eval-boom');\n",
+    });
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+
+    let syntaxFailed = false;
+    try {
+      await loader.import('./broken.mjs', '/app/entry.mjs');
+    } catch {
+      syntaxFailed = true;
+    }
+    fs.loadFixture({ '/app/broken.mjs': 'export const ok = 42;\n' });
+    const fixed = (await loader.import('./broken.mjs', '/app/entry.mjs')).ok;
+    expect(reads.get('/app/broken.mjs')).toBe(2);
+
+    let e1: unknown;
+    let e2: unknown;
+    try {
+      await loader.import('./boom.mjs', '/app/entry.mjs');
+    } catch (e) {
+      e1 = e;
+    }
+    fs.loadFixture({ '/app/boom.mjs': 'export const ok = 1;\n' });
+    try {
+      await loader.import('./boom.mjs', '/app/entry.mjs');
+    } catch (e) {
+      e2 = e;
+    }
+    expect(reads.get('/app/boom.mjs')).toBe(1);
+    expect({
+      syntaxFailed,
+      fixed,
+      sameError: e1 === e2,
+      msg: (e1 as Error)?.message,
+    }).toEqual(expected);
   });
 });
