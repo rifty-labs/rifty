@@ -433,7 +433,13 @@ describe('CI change scope', () => {
     expect(jobs).toHaveLength(12);
     for (const job of jobs)
       expect(jobBlock(workflow, job), job).toMatch(/^ {4}timeout-minutes: 90\b/mu);
-    expect(workflow).not.toMatch(/continue-on-error/u); // a red job is red
+    // a red job is red; one matrix element outside the gate until #2381 (its job still reds)
+    expect([...workflow.matchAll(/^ *continue-on-error:.*$/gmu)].map((m) => m[0])).toEqual([
+      "    continue-on-error: ${{ matrix.suite == 'parity-facets' }}",
+    ]);
+    expect(jobBlock(workflow, 'unit-and-conformance')).toContain(
+      "continue-on-error: ${{ matrix.suite == 'parity-facets' }}",
+    );
     expect(jobBlock(workflow, 'unit-and-conformance')).toContain(
       'needs: [change-scope, lint-and-typecheck]',
     );

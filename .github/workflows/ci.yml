@@ -203,6 +203,12 @@ jobs:
     # tools/ci/run-vitest-shard.mjs); `CI gate` checks each lane's shards ran its full file list
     # once. isolate-host: exit-differential (~722 s on EPYC 7763) runs as 4 files by cell family;
     # inside a shard its files start longest first (tools/ci/vitest-duration-sequencer.ts).
+    # parity-facets: not in the gate since #2381 (a live cell raced Node itself on a candidate).
+    # Still runs on every PR and candidate; its red stays a red job (conclusion `failure`), the
+    # matrix result and so the gate read it as success. Back in the gate when: #2381's fix is on
+    # main, the Node side ran the series under CPU quotas for every live cell (count: the fix's
+    # PR), and ≥ 20 consecutive queue candidates ran it green outside the gate.
+    continue-on-error: ${{ matrix.suite == 'parity-facets' }}
     strategy:
       fail-fast: false
       matrix:
@@ -212,7 +218,7 @@ jobs:
           - { suite: isolate-host, shard: 1, shardTotal: 2 }
           - { suite: isolate-host, shard: 2, shardTotal: 2 }
           - { suite: parity }
-          - { suite: parity-facets } # child-death facets, ~2 min beside `parity`, off its path
+          - { suite: parity-facets } # child-death facets, ~2 min beside `parity`, off its path; no gate (#2381)
     steps:
       # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model

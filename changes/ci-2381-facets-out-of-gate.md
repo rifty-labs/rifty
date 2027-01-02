@@ -1,0 +1,1 @@
+- CI: matrix element `parity-facets` is out of the gate until #2381's fix: it still runs on every PR and queue candidate and its red is a red job, but no longer reds `CI draft gate`, `CI gate` or the merge queue's gate (#2381).
