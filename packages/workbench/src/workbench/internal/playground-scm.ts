@@ -9,6 +9,7 @@ import {
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import type { Vfs } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import { assertProjectPath, toOwnerProjectPath } from '../project-file-boundary.ts';
 import { inspectPlaygroundScmSnapshot } from './playground-session-tools-transport.ts';
 
@@ -62,8 +63,8 @@ export interface PlaygroundScmAuthority {
   readonly vfs: Vfs;
   readonly git: ReturnType<typeof makeGit>;
   readonly commitIdentity: () => Promise<GitIdentity>;
-  /** The owner settles an applied mutation even if its derived read fails. */
-  readonly onMutationRefreshFailure?: (error: unknown) => void;
+  /** The owner opens a project and settles an applied mutation even if the derived read fails. */
+  readonly onRefreshFailure?: (error: unknown) => void;
 }
 
 /** Select exact Git/VFS blobs from the public status code and semantic area. */
@@ -160,6 +161,10 @@ function frozenBlob(
   return Object.freeze({ source, bytes: new Uint8Array(bytes) });
 }
 
+/** ADR-0357: storage fails with its exact `VfsError`. These codes say what a name holds: a link loop, a `gitdir:` to nothing. */
+const isFailingDisk = (error: unknown): boolean =>
+  error instanceof VfsError && !['ENOENT', 'ENOTDIR', 'EISDIR', 'ELOOP'].includes(error.code);
+
 /** Real Git + VFS adapter; text decoding never participates in SCM semantics. */
 export async function createPlaygroundScmAdapter(
   authority: PlaygroundScmAuthority,
@@ -202,8 +207,8 @@ export async function createPlaygroundScmAdapter(
     try {
       await refresh();
     } catch (error) {
-      if (!authority.onMutationRefreshFailure) throw error;
-      authority.onMutationRefreshFailure(error);
+      if (!authority.onRefreshFailure) throw error;
+      authority.onRefreshFailure(error);
     }
   };
 
@@ -267,7 +272,14 @@ export async function createPlaygroundScmAdapter(
     }
   };
 
-  current = await readSnapshot();
+  try {
+    current = await readSnapshot();
+  } catch (error) {
+    // Git refusing the repository leaves the project open: its terminal repairs the file.
+    if (!authority.onRefreshFailure || isFailingDisk(error)) throw error;
+    current = inspectPlaygroundScmSnapshot({ history: [], changes: [] });
+    authority.onRefreshFailure(error);
+  }
 
   const scm: PlaygroundScm = {
     snapshot() {

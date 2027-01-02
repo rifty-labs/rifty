@@ -35,9 +35,11 @@ function seedBin(dir: string, name: string, pkg = name): void {
   const fs = syncMirror();
   const binDir = `${dir}/node_modules/.bin`;
   fs.mkdirSync(binDir, { recursive: true });
+  // As npm writes a launcher: with its execute bit.
   fs.writeFileSync(
     `${binDir}/${name}`,
     enc.encode(`#!/usr/bin/env node\nimport('../${pkg}/bin.js');\n`),
+    0o755,
   );
 }
 

@@ -29,6 +29,10 @@ The same commands in the same repositories, only what differed. rifty was not ru
 | `apply bad.patch`, corrupt | `corrupt patch at line 6` | `corrupt patch at bad.patch:6`, both 128 |
 | `add -A -u` | `options '-A' and '-u' cannot be used together`; rifty too | `options '-u/--update' and '-A/--all' cannot be used together`, both 128 |
 | `checkout far`, `switch far`, two remotes have it | a hint with `origin/<name>` | the hint names the remotes, and `switch` says `git switch --track` |
+| `trap '' INT; git push` over a `pre-push` hook | the hook is started ignoring INT (`SigIgn` 2): `trap … INT` in it is deaf; rifty too | the hook hears INT, as commit hooks do in both |
+| a SIGPIPE to `git commit` while a hook runs | git dies of it, 141; rifty too | git ignores it (`SigIgn` 1000), and the hook is started so; the hook's answer, 1 |
+
+The last two: `/proc/<pid>/status` in containers of each version, 2027-01-01; rows of `shell-command-group-signal.parity.test.ts`.
 
 Both git 2.53 and 2.56 print the full status for `commit -m x` with nothing to commit, with or without paths (`On branch …` or `HEAD detached at …`, untracked files and hints when applicable). rifty prints only the last line.
 

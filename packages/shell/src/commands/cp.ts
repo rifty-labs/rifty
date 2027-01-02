@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
+import { isInstallRecordCopy } from '@riftydev/io/internal/install-record';
 import type { FsStat, VfsMutationIntent } from '@riftydev/vfs';
 import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
@@ -125,6 +126,7 @@ function copyNode(
   opts: Opts,
   stderr: { write(s: string): void },
   names?: string[],
+  nested = false,
 ): number {
   const { src, dst, st, existing, source, targetDisplay } = node;
   const times = (set: (atime: number, mtime: number) => void): void => {
@@ -164,7 +166,7 @@ function copyNode(
           existing: lstatOrNull(fs, targetPath),
         };
         if (!shouldCopy(fs, child, opts)) continue;
-        if (copyNode(fs, child, opts, stderr) !== 0) exit = 1;
+        if (copyNode(fs, child, opts, stderr, undefined, true) !== 0) exit = 1;
       } catch (error) {
         reportCopyError(error, stderr);
         exit = 1;
@@ -179,7 +181,20 @@ function copyNode(
   }
   const target = existing?.isSymbolicLink ? fs.statSyncOrNull(dst) : existing;
   if (existing && !target) throw new CpRefusal(`not writing through dangling symlink '${dst}'`);
-  fs.copyFileSync(src, dst);
+  try {
+    fs.copyFileSync(src, dst);
+  } catch (error) {
+    // A tree's copy leaves out an install record where its place is guarded (ADR-0261): the guard's
+    // EPERM names that place. `src` is a walked directory's child: its place on disk.
+    if (
+      nested &&
+      error instanceof VfsError &&
+      error.code === 'EPERM' &&
+      isInstallRecordCopy(src, error.path)
+    )
+      return 0;
+    throw error;
+  }
   const mode = opts.preserve
     ? st.mode
     : target
@@ -273,8 +288,16 @@ export const cp: ShellCommand = async (args, ctx) => {
       // Use the same top-level names for this batch and traversal, even across a guard wait.
       const contents = (item.name === '.' || item.name === '..') && pre.existing?.isDirectory;
       const names = contents && ctx.mutationGuard ? childNames(fs, pre.src) : undefined;
+      // The record the walk leaves out, by the walk's own paths, is no part of the batch: the guard
+      // would refuse it whole. Asked again at the walk: a link may have moved while the batch waited.
+      const copied = (all: string[]): string[] => {
+        const [from, into] = [fs.realpathSync(pre.src), fs.canonical(pre.dst, true)];
+        return all.filter(
+          (name) => !isInstallRecordCopy(joinPath(from, name), joinPath(into, name)),
+        );
+      };
       const intents: VfsMutationIntent[] = names
-        ? names.map((name) => ({
+        ? copied(names).map((name) => ({
             kind: 'copy',
             sourcePath: resolve(pre.src, name),
             targetPath: resolve(pre.dst, name),
@@ -289,7 +312,7 @@ export const cp: ShellCommand = async (args, ctx) => {
           const entry = intents.length && ctx.mutationGuard ? planOne(item) : pre;
           if (!entry) return 0;
           if (names && !entry.existing) throw new VfsError('ENOENT', entry.dst);
-          const exit = copyNode(fs, entry, opts, ctx.stderr, names);
+          const exit = copyNode(fs, entry, opts, ctx.stderr, names && copied(names));
           if (exit === 0 && opts.verbose) ctx.stdout.write(`'${entry.src}' -> '${entry.dst}'\n`);
           return exit;
         } catch (error) {

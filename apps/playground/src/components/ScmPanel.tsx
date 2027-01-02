@@ -132,6 +132,8 @@ export function ScmPanel(props: {
   branch?: string;
   changes: readonly ScmChangeInput[];
   history: readonly LogEntry[];
+  /** The last read of the repository failed: what is shown is the one before it, if any. */
+  degraded?: boolean;
   onOpenChange(row: ScmResourceRow): void;
   onStage(row: ScmResourceRow): Promise<void>;
   onUnstage(row: ScmResourceRow): Promise<void>;
@@ -139,12 +141,14 @@ export function ScmPanel(props: {
   onCommit(message: string): Promise<void>;
 }) {
   const groups = createMemo(() => scmRowsFromChanges(props.changes, props.root));
+  const unread = () => !!props.degraded && !props.changes.length && !props.history.length;
   const [pendingKey, setPendingKey] = createSignal<string | undefined>();
   const [commitMessage, setCommitMessage] = createSignal('');
   const [commitPending, setCommitPending] = createSignal(false);
   const commitReason = createMemo(() => {
     if (commitPending()) return 'Committing…';
     if (pendingKey()) return 'Updating changes…';
+    if (unread()) return 'Git status unavailable';
     const { staged, changes } = groups();
     if (changes.some((row) => 'rawStatusMatrixCode' in row)) return 'Unsupported Git status';
     if (!staged.length) return changes.length ? 'Stage changes to commit' : 'Working tree clean';
@@ -251,7 +255,12 @@ export function ScmPanel(props: {
 
         <section class="rf-scm__group">
           <h3 class="rf-scm__group-title">History</h3>
-          <Show when={props.history.length > 0} fallback={<p class="rf-scm__empty">No commits</p>}>
+          <Show
+            when={props.history.length > 0}
+            fallback={
+              <p class="rf-scm__empty">{unread() ? 'History unavailable' : 'No commits'}</p>
+            }
+          >
             <div class="rf-scm__history">
               <For each={props.history}>
                 {(entry) => (
