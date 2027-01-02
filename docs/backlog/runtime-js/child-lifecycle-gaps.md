@@ -303,6 +303,9 @@ Its declared cells (`child-death-facets-declared.ts`) name `main`'s known differ
 that makes a cell Node's reds its row: the row goes, or becomes a `race` where Node gave several answers.
 Already on `main`, not only on the closed branch (`pid-gone-first`): a killed fork's pid is `ESRCH` while `signalCode` is `null` and its channel open.
 
+After a death the table sends signal 0 only (`kill()`, `kill(pid)`, `dispose` in and after `'exit'`): on the
+Node side the pid may be another process's by then. What a real signal answers there is not compared.
+
 #### Not a death by a signal
 
 Declared in the same table, `main` 080cf6650b, 40 of 40 runs in-process:

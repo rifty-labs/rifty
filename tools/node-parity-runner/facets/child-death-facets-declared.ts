@@ -1,7 +1,8 @@
 /**
  * The declared cells of the child-death facets (`child-death-facets-program.ts`); any cell not here
  * is compared live with Node 24.16.0. Node 24.16.0: 50 runs a cell (55–58 for kinds 4 and 5), `main`
- * 080cf6650b: 40 (55); 8 cores at load 10–50, 2027-01-02. One declaration for every line: Node's
+ * 080cf6650b: 40 (55); `kill`/`pidkill`/`dispose` in and after `'exit'`: 50 a side, `main` a67e8dc1ca;
+ * 8 cores at load 10–60, 2027-01-02. One declaration for every line: Node's
  * order of a fork's `'exit'` and `'disconnect'` is a race, `'exit'` first in 56 of the 6769 lines where
  * one follows the other (39 cells); its majority, `'disconnect'` first, is declared (`main`: always).
  * A row: `cell | state | Node's runs | Node's answer[ | main's answer]`.
@@ -66,12 +67,12 @@ spawn one imm wbig | heard-at-once+dead-stdin | 50/50 | ACT false; cb EPIPE; std
 spawn one imm end | heard-at-once+dead-stdin | 50/50 | ACT ended; cb ok; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; close null SIGTERM; ACT ended; cb ERR_STREAM_DESTROYED
 spawn one imm refs | heard-at-once | 50/50 | ACT undefined undefined; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; close null SIGTERM; ACT undefined undefined
 spawn one imm streams | heard-at-once+output-ends | 49/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close | stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM; ACT -
-spawn one exit dispose | no-dispose | 50/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit null SIGTERM; close null SIGTERM
+spawn one exit dispose | no-dispose | 50/50 | ACT there; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit null SIGTERM; close null SIGTERM
 spawn one exit wsmall | dead-stdin | 48/50, main's 2/50 | ACT false; exit null SIGTERM; close null SIGTERM; cb ERR_STREAM_DESTROYED | ACT false; exit null SIGTERM; cb ERR_STREAM_DESTROYED; close null SIGTERM
 spawn one exit wbig | dead-stdin | 47/50, main's 3/50 | ACT false; exit null SIGTERM; close null SIGTERM; cb ERR_STREAM_DESTROYED | ACT false; exit null SIGTERM; cb ERR_STREAM_DESTROYED; close null SIGTERM
 spawn one exit end | dead-stdin | 46/50, main's 4/50 | ACT ended; exit null SIGTERM; close null SIGTERM; cb ERR_STREAM_DESTROYED | ACT ended; exit null SIGTERM; cb ERR_STREAM_DESTROYED; close null SIGTERM
 spawn one exit streams | output-ends | 49/50, main's 0/50 | stderr-end; stdout-end; stdout-close; stderr-close; ACT -; exit null SIGTERM; close null SIGTERM; stdin-close | stdout-end; ACT -; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM
-spawn one after dispose | no-dispose | 50/50 | exit null SIGTERM; close null SIGTERM; ACT undefined | exit null SIGTERM; close null SIGTERM; ACT threw TypeError
+spawn one after dispose | no-dispose | 50/50 | exit null SIGTERM; close null SIGTERM; ACT there | exit null SIGTERM; close null SIGTERM; ACT threw TypeError
 spawn one after streams | output-ends | 47/50, main's 0/50 | stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close; ACT - | stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM; ACT -
 spawn pair before dispose | no-dispose | 50/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit null SIGTERM; close null SIGTERM
 spawn pair before streams | output-ends | 36/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close | ACT -; stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM
@@ -96,16 +97,16 @@ spawn pair imm end | heard-at-once+dead-stdin | 50/50 | ACT ended; cb ok; exit n
 spawn pair imm refs | heard-at-once | 50/50 | ACT undefined undefined; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; close null SIGTERM; ACT undefined undefined
 spawn pair imm streams | heard-at-once+output-ends | 41/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close | stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM; ACT -
 spawn pair exit read | race | 27/50 | ACT pid ESRCH killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM
-spawn pair exit kill | sibling-in-exit | 27/50, main's 12/50 | ACT false killed false; exit null SIGTERM; close null SIGTERM | ACT true killed true; exit null SIGTERM; close null SIGTERM
+spawn pair exit kill | sibling-in-exit | 28/50, main's 11/50 | ACT false killed false; exit null SIGTERM; close null SIGTERM | ACT true killed true; exit null SIGTERM; close null SIGTERM
 spawn pair exit kill0 | sibling-in-exit | 23/50, main's 13/50 | ACT false; exit null SIGTERM; close null SIGTERM | ACT true; exit null SIGTERM; close null SIGTERM
-spawn pair exit pidkill | race | 26/50 | ACT ESRCH; exit null SIGTERM; close null SIGTERM
-spawn pair exit dispose | no-dispose | 40/50, main's 0/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit null SIGTERM; close null SIGTERM
+spawn pair exit pidkill | race | 30/50 | ACT ESRCH; exit null SIGTERM; close null SIGTERM
+spawn pair exit dispose | no-dispose | 41/50, main's 0/50 | ACT there; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit null SIGTERM; close null SIGTERM
 spawn pair exit wsmall | race | 31/50 | ACT false; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM
 spawn pair exit wbig | race | 34/50 | ACT false; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM
 spawn pair exit end | race | 25/50 | ACT ended; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM
 spawn pair exit refs | race | 33/50 | ACT undefined undefined; exit null SIGTERM; close null SIGTERM
 spawn pair exit streams | output-ends | 23/50, main's 0/50 | stderr-end; stdout-end; stdout-close; stderr-close; ACT -; exit null SIGTERM; close null SIGTERM; stdin-close | ACT -; stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM
-spawn pair after dispose | no-dispose | 50/50 | exit null SIGTERM; close null SIGTERM; ACT undefined | exit null SIGTERM; close null SIGTERM; ACT threw TypeError
+spawn pair after dispose | no-dispose | 50/50 | exit null SIGTERM; close null SIGTERM; ACT there | exit null SIGTERM; close null SIGTERM; ACT threw TypeError
 spawn pair after streams | output-ends | 39/50, main's 0/50 | stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close; ACT - | stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM; ACT -
 spawn helper before pidkill | dead-stdin | 50/50 | ACT true; exit null SIGTERM; close null SIGTERM | ACT true; stdin EPIPE; exit null SIGTERM; close null SIGTERM
 spawn helper before dispose | no-dispose | 50/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit 5 null; close 5 null
@@ -131,16 +132,16 @@ spawn helper imm end | own-end-at-once+dead-stdin | 50/50 | ACT ended; cb ok; ex
 spawn helper imm refs | own-end-at-once | 50/50 | ACT undefined undefined; exit 5 null; close 5 null | exit 5 null; close 5 null; ACT undefined undefined
 spawn helper imm streams | own-end-at-once+output-ends | 47/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit 5 null; close 5 null; stdin-close | exit 5 null; stdin-close; stdout-end; stderr-end; stdout-close; stderr-close; close 5 null; ACT -
 spawn helper exit read | own-end-at-once | 34/50, main's 0/50 | ACT pid true killed false code null sig null conn false chan false; exit 5 null; close 5 null | exit 5 null; ACT pid ESRCH killed false code 5 sig null conn false chan false; close 5 null
-spawn helper exit kill | own-end-at-once | 42/50, main's 0/50 | ACT true killed true; exit 5 null; close 5 null | exit 5 null; ACT false killed false; close 5 null
+spawn helper exit kill | own-end-at-once | 37/50, main's 0/50 | ACT true killed true; exit 5 null; close 5 null | exit 5 null; ACT false killed false; close 5 null
 spawn helper exit kill0 | own-end-at-once | 41/50, main's 0/50 | ACT true; exit 5 null; close 5 null | exit 5 null; ACT false; close 5 null
-spawn helper exit pidkill | own-end-at-once | 38/50, main's 0/50 | ACT true; exit 5 null; close 5 null | exit 5 null; ACT ESRCH; close 5 null
-spawn helper exit dispose | no-dispose+own-end-at-once | 43/50, main's 0/50 | ACT undefined; exit 5 null; close 5 null | exit 5 null; ACT threw TypeError; close 5 null
+spawn helper exit pidkill | own-end-at-once | 42/50, main's 0/50 | ACT true; exit 5 null; close 5 null | exit 5 null; ACT ESRCH; close 5 null
+spawn helper exit dispose | no-dispose+own-end-at-once | 50/50 | ACT there; exit 5 null; close 5 null | exit 5 null; ACT threw TypeError; close 5 null
 spawn helper exit wsmall | own-end-at-once+dead-stdin | 39/50, main's 0/50 | ACT true; cb ok; exit 5 null; close 5 null | exit 5 null; ACT false; cb ERR_STREAM_DESTROYED; close 5 null
 spawn helper exit wbig | own-end-at-once+dead-stdin | 48/50, main's 0/50 | ACT false; cb EPIPE; stdin EPIPE; exit 5 null; close 5 null | exit 5 null; ACT false; cb ERR_STREAM_DESTROYED; close 5 null
 spawn helper exit end | own-end-at-once+dead-stdin | 26/50, main's 0/50 | ACT ended; cb ok; exit 5 null; close 5 null | exit 5 null; ACT ended; cb ERR_STREAM_DESTROYED; close 5 null
 spawn helper exit refs | own-end-at-once | 46/50, main's 0/50 | ACT undefined undefined; exit 5 null; close 5 null | exit 5 null; ACT undefined undefined; close 5 null
 spawn helper exit streams | own-end-at-once+output-ends | 40/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit 5 null; close 5 null; stdin-close | exit 5 null; stdin-close; ACT -; stdout-end; stderr-end; stdout-close; stderr-close; close 5 null
-spawn helper after dispose | no-dispose | 50/50 | exit 5 null; close 5 null; ACT undefined | exit 5 null; close 5 null; ACT threw TypeError
+spawn helper after dispose | no-dispose | 50/50 | exit 5 null; close 5 null; ACT there | exit 5 null; close 5 null; ACT threw TypeError
 spawn helper after streams | output-ends | 46/50, main's 0/50 | stderr-end; stdout-end; stdout-close; stderr-close; exit 5 null; close 5 null; stdin-close; ACT - | exit 5 null; stdin-close; stdout-end; stderr-end; stdout-close; stderr-close; close 5 null; ACT -
 fork one before dispose | no-dispose | 50/50 | ACT undefined; disconnect; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; disconnect; exit null SIGTERM; close null SIGTERM
 fork one before wbig | dead-stdin | 50/50 | ACT false; disconnect; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM | ACT false; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
@@ -161,13 +162,13 @@ fork one imm wsmall | dead-stdin | 50/50 | ACT true; cb ok; disconnect; exit nul
 fork one imm wbig | dead-stdin | 50/50 | ACT false; disconnect; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM | ACT false; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
 fork one imm end | dead-stdin | 50/50 | ACT ended; cb ok; disconnect; exit null SIGTERM; close null SIGTERM | ACT ended; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
 fork one imm streams | output-ends | 33/50, main's 0/50 | ACT -; disconnect; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close | stdout-end; stderr-end; stdout-close; stderr-close; ACT -; disconnect; exit null SIGTERM; stdin-close; close null SIGTERM
-fork one exit dispose | no-dispose | 50/50 | disconnect; ACT undefined; exit null SIGTERM; close null SIGTERM | disconnect; ACT threw TypeError; exit null SIGTERM; close null SIGTERM
+fork one exit dispose | no-dispose | 50/50 | disconnect; ACT there; exit null SIGTERM; close null SIGTERM | disconnect; ACT threw TypeError; exit null SIGTERM; close null SIGTERM
 fork one exit send | dead-ipc | 30/50, main's 20/50 | disconnect; ACT false; exit null SIGTERM; close null SIGTERM; cb ERR_IPC_CHANNEL_CLOSED | disconnect; ACT false; exit null SIGTERM; cb ERR_IPC_CHANNEL_CLOSED; close null SIGTERM
 fork one exit wsmall | dead-stdin | 28/50, main's 22/50 | disconnect; ACT false; exit null SIGTERM; close null SIGTERM; cb ERR_STREAM_DESTROYED | disconnect; ACT false; exit null SIGTERM; cb ERR_STREAM_DESTROYED; close null SIGTERM
 fork one exit wbig | race | 27/50 | disconnect; ACT false; exit null SIGTERM; cb ERR_STREAM_DESTROYED; close null SIGTERM
 fork one exit end | dead-stdin | 29/50, main's 21/50 | disconnect; ACT ended; exit null SIGTERM; close null SIGTERM; cb ERR_STREAM_DESTROYED | disconnect; ACT ended; exit null SIGTERM; cb ERR_STREAM_DESTROYED; close null SIGTERM
 fork one exit streams | output-ends | 30/50, main's 0/50 | disconnect; stderr-end; stdout-end; stdout-close; stderr-close; ACT -; exit null SIGTERM; close null SIGTERM; stdin-close | stdout-end; stderr-end; stdout-close; stderr-close; disconnect; ACT -; exit null SIGTERM; stdin-close; close null SIGTERM
-fork one after dispose | no-dispose | 50/50 | disconnect; exit null SIGTERM; close null SIGTERM; ACT undefined | disconnect; exit null SIGTERM; close null SIGTERM; ACT threw TypeError
+fork one after dispose | no-dispose | 50/50 | disconnect; exit null SIGTERM; close null SIGTERM; ACT there | disconnect; exit null SIGTERM; close null SIGTERM; ACT threw TypeError
 fork one after streams | output-ends | 26/50, main's 0/50 | disconnect; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close; ACT - | stdout-end; stderr-end; stdout-close; stderr-close; disconnect; exit null SIGTERM; stdin-close; close null SIGTERM; ACT -
 fork pair before dispose | no-dispose | 50/50 | ACT undefined; disconnect; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair before wbig | dead-stdin | 50/50 | ACT false; disconnect; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM | ACT false; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
@@ -189,10 +190,10 @@ fork pair imm wbig | dead-stdin | 50/50 | ACT false; disconnect; cb EPIPE; stdin
 fork pair imm end | dead-stdin | 50/50 | ACT ended; cb ok; disconnect; exit null SIGTERM; close null SIGTERM | ACT ended; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair imm streams | output-ends | 27/50, main's 0/50 | ACT -; disconnect; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close | stdout-end; stderr-end; stdout-close; stderr-close; ACT -; disconnect; exit null SIGTERM; stdin-close; close null SIGTERM
 fork pair exit read | race | 26/50 | disconnect; ACT pid ESRCH killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM
-fork pair exit kill | sibling-in-exit | 23/50, main's 0/50 | disconnect; ACT false killed false; exit null SIGTERM; close null SIGTERM | disconnect; ACT true killed true; exit null SIGTERM; close null SIGTERM
+fork pair exit kill | sibling-in-exit | 25/50, main's 5/50 | disconnect; ACT false killed false; exit null SIGTERM; close null SIGTERM | disconnect; ACT true killed true; exit null SIGTERM; close null SIGTERM
 fork pair exit kill0 | sibling-in-exit | 24/50, main's 7/50 | disconnect; ACT false; exit null SIGTERM; close null SIGTERM | disconnect; ACT true; exit null SIGTERM; close null SIGTERM
-fork pair exit pidkill | race | 22/50 | disconnect; ACT ESRCH; exit null SIGTERM; close null SIGTERM
-fork pair exit dispose | no-dispose | 33/50, main's 0/50 | disconnect; ACT undefined; exit null SIGTERM; close null SIGTERM | disconnect; ACT threw TypeError; exit null SIGTERM; close null SIGTERM
+fork pair exit pidkill | race | 23/50 | disconnect; ACT ESRCH; exit null SIGTERM; close null SIGTERM
+fork pair exit dispose | no-dispose | 32/50, main's 0/50 | disconnect; ACT there; exit null SIGTERM; close null SIGTERM | disconnect; ACT threw TypeError; exit null SIGTERM; close null SIGTERM
 fork pair exit send | race | 30/50 | disconnect; ACT false; cb ERR_IPC_CHANNEL_CLOSED; exit null SIGTERM; close null SIGTERM
 fork pair exit disconnect | race | 29/50 | disconnect; error ERR_IPC_DISCONNECTED; ACT undefined; exit null SIGTERM; close null SIGTERM
 fork pair exit wsmall | race | 29/50 | disconnect; ACT false; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM
@@ -200,7 +201,7 @@ fork pair exit wbig | race | 24/50 | disconnect; ACT false; cb EPIPE; stdin EPIP
 fork pair exit end | race | 31/50 | disconnect; ACT ended; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM
 fork pair exit refs | race | 29/50 | disconnect; ACT undefined undefined; exit null SIGTERM; close null SIGTERM
 fork pair exit streams | output-ends | 12/50, main's 0/50 | disconnect; stderr-end; stdout-end; stdout-close; stderr-close; ACT -; exit null SIGTERM; close null SIGTERM; stdin-close | stdout-end; stderr-end; stdout-close; stderr-close; disconnect; ACT -; exit null SIGTERM; stdin-close; close null SIGTERM
-fork pair after dispose | no-dispose | 50/50 | disconnect; exit null SIGTERM; close null SIGTERM; ACT undefined | disconnect; exit null SIGTERM; close null SIGTERM; ACT threw TypeError
+fork pair after dispose | no-dispose | 50/50 | disconnect; exit null SIGTERM; close null SIGTERM; ACT there | disconnect; exit null SIGTERM; close null SIGTERM; ACT threw TypeError
 fork pair after streams | output-ends | 27/50, main's 0/50 | disconnect; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close; ACT - | stdout-end; stderr-end; stdout-close; stderr-close; disconnect; exit null SIGTERM; stdin-close; close null SIGTERM; ACT -
 fork helper before dispose | no-dispose | 50/50 | ACT undefined; disconnect; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; disconnect; exit 5 null; close 5 null
 fork helper before wbig | dead-stdin | 50/50 | ACT false; disconnect; cb EPIPE; stdin EPIPE; exit 5 null; close 5 null | ACT false; cb ok; disconnect; exit 5 null; close 5 null
@@ -220,10 +221,10 @@ fork helper imm wbig | dead-stdin | 50/50 | ACT false; disconnect; cb EPIPE; std
 fork helper imm end | dead-stdin | 50/50 | ACT ended; cb ok; disconnect; exit 5 null; close 5 null | ACT ended; cb EPIPE; stdin EPIPE; disconnect; exit 5 null; close 5 null
 fork helper imm streams | output-ends | 27/50, main's 0/50 | ACT -; disconnect; stderr-end; stdout-end; stdout-close; stderr-close; exit 5 null; close 5 null; stdin-close | stdout-end; stderr-end; stdout-close; stderr-close; ACT -; disconnect; exit 5 null; stdin-close; close 5 null
 fork helper exit read | pid-gone-first+own-end-at-once+own-end-order | 33/50, main's 11/50 | ACT pid true killed false code null sig null conn true chan true; disconnect; exit 5 null; close 5 null | disconnect; ACT pid ESRCH killed false code null sig null conn false chan false; exit 5 null; close 5 null
-fork helper exit kill | own-end-order | 39/50, main's 1/50 | ACT true killed true; disconnect; exit 5 null; close 5 null | disconnect; ACT true killed true; exit 5 null; close 5 null
+fork helper exit kill | own-end-order | 33/50, main's 2/50 | ACT true killed true; disconnect; exit 5 null; close 5 null | disconnect; ACT true killed true; exit 5 null; close 5 null
 fork helper exit kill0 | own-end-order | 41/50, main's 3/50 | ACT true; disconnect; exit 5 null; close 5 null | disconnect; ACT true; exit 5 null; close 5 null
-fork helper exit pidkill | pid-gone-first+own-end-order | 38/50, main's 4/50 | ACT true; disconnect; exit 5 null; close 5 null | disconnect; ACT ESRCH; exit 5 null; close 5 null
-fork helper exit dispose | no-dispose+own-end-order | 33/50, main's 0/50 | ACT undefined; disconnect; exit 5 null; close 5 null | disconnect; ACT threw TypeError; exit 5 null; close 5 null
+fork helper exit pidkill | pid-gone-first+own-end-order | 41/50, main's 3/50 | ACT true; disconnect; exit 5 null; close 5 null | disconnect; ACT ESRCH; exit 5 null; close 5 null
+fork helper exit dispose | no-dispose+own-end-order | 40/50, main's 0/50 | ACT there; disconnect; exit 5 null; close 5 null | disconnect; ACT threw TypeError; exit 5 null; close 5 null
 fork helper exit send | dead-ipc+own-end-order | 44/50, main's 5/50 | ACT true; cb ok; disconnect; exit 5 null; close 5 null | disconnect; ACT false; cb ERR_IPC_CHANNEL_CLOSED; exit 5 null; close 5 null
 fork helper exit disconnect | disconnect-close+own-end-order | 44/50, main's 4/50 | ACT undefined; disconnect; exit 5 null; NO-CLOSE | disconnect; error ERR_IPC_DISCONNECTED; ACT undefined; exit 5 null; close 5 null
 fork helper exit wsmall | dead-stdin+own-end-order | 40/50, main's 7/50 | ACT true; cb ok; disconnect; exit 5 null; close 5 null | disconnect; ACT false; cb EPIPE; stdin EPIPE; exit 5 null; close 5 null
@@ -231,7 +232,7 @@ fork helper exit wbig | own-end-order | 31/50, main's 11/50 | ACT false; disconn
 fork helper exit end | dead-stdin+own-end-order | 35/50, main's 9/50 | ACT ended; cb ok; disconnect; exit 5 null; close 5 null | disconnect; ACT ended; cb EPIPE; stdin EPIPE; exit 5 null; close 5 null
 fork helper exit refs | own-end-order | 37/50, main's 7/50 | ACT undefined undefined; disconnect; exit 5 null; close 5 null | disconnect; ACT undefined undefined; exit 5 null; close 5 null
 fork helper exit streams | output-ends+own-end-order | 24/50, main's 0/50 | ACT -; disconnect; stderr-end; stdout-end; stdout-close; stderr-close; exit 5 null; close 5 null; stdin-close | stdout-end; stderr-end; stdout-close; stderr-close; disconnect; ACT -; exit 5 null; stdin-close; close 5 null
-fork helper after dispose | no-dispose | 50/50 | disconnect; exit 5 null; close 5 null; ACT undefined | disconnect; exit 5 null; close 5 null; ACT threw TypeError
+fork helper after dispose | no-dispose | 50/50 | disconnect; exit 5 null; close 5 null; ACT there | disconnect; exit 5 null; close 5 null; ACT threw TypeError
 fork helper after streams | output-ends | 26/50, main's 0/50 | disconnect; stderr-end; stdout-end; stdout-close; stderr-close; exit 5 null; close 5 null; stdin-close; ACT - | stdout-end; stderr-end; stdout-close; stderr-close; disconnect; exit 5 null; stdin-close; close 5 null; ACT -
 members spawn not in the table | members | 50/50 |  | handle,ownerProcess,ownerBootstrap,inboundIpc,finishIpc,emitToOwner,cwd
 members fork not in the table | members | 50/50 |  | handle,ownerProcess,ownerBootstrap,inboundIpc,finishIpc,emitToOwner,cwd
