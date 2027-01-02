@@ -328,6 +328,7 @@ const AFTER = ['edit a package', REOPEN];
 const WAYS: readonly (readonly string[])[] = [
   ['pnpm install', ...AFTER, 'pnpm install'],
   ['add a dependency to package.json', 'pnpm install', ...AFTER],
+  ['pnpm add added@1.0.0', ...AFTER],
   // The terminal starts pnpm's own file itself; above, a program does, with CI=true (`run.cjs`).
   ['pnpm install, typed', ...AFTER],
 ];
