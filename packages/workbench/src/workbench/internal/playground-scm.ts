@@ -8,7 +8,8 @@ import {
   porcelainStatusLines,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
-import { type Vfs, VfsError } from '@riftydev/vfs';
+import type { Vfs } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import { assertProjectPath, toOwnerProjectPath } from '../project-file-boundary.ts';
 import { inspectPlaygroundScmSnapshot } from './playground-session-tools-transport.ts';
 
