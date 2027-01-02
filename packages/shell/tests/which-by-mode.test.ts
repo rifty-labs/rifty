@@ -295,7 +295,7 @@ describe.runIf(process.platform === 'linux')('which and command -v by the file m
       }
   });
 
-  // No store mixes them today; the rule is the file's: a kept mode is read, from the first file without
+  // No host puts both on one PATH today; the rule is the file's: a kept mode is read, from the first file without
   // one on the search is a start's.
   it.each([
     ['kept without its bit, then not kept', 0o644, 0o644, 'second', 'second/pick'],
@@ -318,6 +318,20 @@ describe.runIf(process.platform === 'linux')('which and command -v by the file m
     const all = await typed(fs(), 'which -a pick');
     expect.soft(all.stderr).toContain('Not implemented: shell.which.-a');
   });
+
+  it.each([
+    ['an interpreter that is absent', NOT_STARTED.absent!],
+    ['a bash script', NO_BIT.bash!],
+  ])(
+    'by the file: bash keeps the first without its bit past one not kept that does not start, %s',
+    async (_case, text) => {
+      const tree: Files = { 'first/pick': [NO_BIT.node!, 0o644], 'second/pick': [text, 0o644] };
+      const fs = unkept(tree, (path) => path.startsWith('/work/second/'));
+      // bash's recorded row: «no bit, node|no bit|bash -c command -v pick».
+      const answer = { stdout: 'first/pick\n', stderr: '', status: 0 };
+      expect(await child(tree, ['bash', '-c', 'command -v pick'], ENV, fs)).toEqual(answer);
+    },
+  );
 
   // Declared (compat «Finding a command», `vfs/mode-enforcement`): a tree saved before ADR-0596 reads
   // its files 0o644 (`mode: null`, vfs `opfs-replica-codec.test.ts` «opens a pre-change segment with

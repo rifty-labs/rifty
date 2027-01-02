@@ -210,9 +210,11 @@ export class CommandResolver {
         if (reached.kind === 'file') {
           if (reached.stat?.modeKept === false) {
             const rest = { ...env, PATH: (path ?? '').split(':').slice(at).join(':') };
-            return program
+            const started = program
               ? this.resolveProgram(name, cwd, rest)
               : this.resolve(name, cwd, rest, { standard });
+            const fails = started.kind === 'miss' || (started.kind === 'file' && started.denied);
+            return fails && lax && first?.kind === 'file' ? first : started;
           }
           const file = found(reached.path, spelled, 'path', reached.stat ?? {});
           if (file) return file;

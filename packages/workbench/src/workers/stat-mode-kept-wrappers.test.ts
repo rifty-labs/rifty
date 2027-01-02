@@ -2,8 +2,8 @@
  * `FsStat.modeKept` (B39) reaches `which` and `command -v` through every `FsSync` wrapper: over the
  * OPFS per-file layout after a reload (a launcher reads 0o644) they search as a start does, as before
  * B39. A new implementation of `FsSync` in the sources (its own `openFileSync`, or a subclass of a
- * store) is not in the list below: put it there, with its view. Not seen: an object that spreads a
- * store and defines no `openFileSync`.
+ * store) is not in the list below: put it there, with its view. Not seen: an object that defines no
+ * `openFileSync` of its own (a spread, `Object.create`, a `Proxy`).
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -101,7 +101,7 @@ const MIRROR: typeof IMPLEMENTATIONS = {
     (store) => {
       const buffer = mirrorBuffer();
       new ShmMirrorPublisher(store, { buffer }).cover('/p');
-      return mirrorReads(store, buffer);
+      return mirrorReads(new OpfsFsSync({} as FileSystemDirectoryHandle), buffer); // an empty owner: the mirror answers
     },
   ],
 };
