@@ -20,7 +20,7 @@ function initialCommitAuthor(): GitIdentity {
 }
 
 /**
- * HEAD's commit OID, or null when HEAD is genuinely unborn. Trustworthy under
+ * HEAD's commit OID, or null when HEAD names none (missing or broken ref). Trustworthy under
  * ADR-0357: the facade surfaces a storage read failure as the exact `VfsError`,
  * so git absence is proven, never inferred from a swallowed failure.
  */
@@ -98,6 +98,59 @@ async function generatedBaselineBlobOid(
   return entry.oid;
 }
 
+function isStarterCommit(commit: LogEntry): boolean {
+  return (
+    commit.parents.length === 0 &&
+    commit.message.trim() === INITIAL_COMMIT_MESSAGE &&
+    isRiftyInitialIdentity(commit.author) &&
+    isRiftyInitialIdentity(commit.committer)
+  );
+}
+
+/** A commit the starter did not write, or a pack (it writes loose objects only). Read on the unborn path alone. */
+async function hasUserCommits(
+  fs: FsSync,
+  root: string,
+  g: ReturnType<typeof projectGit>,
+): Promise<boolean> {
+  const objects = `${root}/.git/objects`;
+  if (!fs.existsSync(objects)) return false;
+  if (fs.existsSync(`${objects}/pack`)) {
+    if (fs.readdirSync(`${objects}/pack`).some(({ name }) => name.endsWith('.pack'))) return true;
+  }
+  for (const fan of fs.readdirSync(objects)) {
+    if (!fan.isDirectory || !/^[0-9a-f]{2}$/.test(fan.name)) continue;
+    for (const { name } of fs.readdirSync(`${objects}/${fan.name}`)) {
+      if (!/^[0-9a-f]{38}$/.test(name)) continue;
+      const shown = await g.show(fan.name + name);
+      if (shown.type === 'commit' && !isStarterCommit(shown.commit)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * HEAD names no commit: only the states a starter leaves are its to commit — no HEAD yet, or HEAD on
+ * a branch that never got a ref, beside no commit of the user's. A broken HEAD, a branch ref that is
+ * there but unreadable, or a missing one beside the user's commits stays as it is (git 2.53 commits
+ * nothing by itself; on a broken ref: `your current branch appears to be broken`).
+ */
+async function unbornAsStarterLeavesIt(
+  fs: FsSync,
+  root: string,
+  g: ReturnType<typeof projectGit>,
+): Promise<boolean> {
+  const head = `${root}/.git/HEAD`;
+  if (fs.existsSync(head)) {
+    if (!fs.statSync(head).isFile) return false;
+    const branch = /^ref: (refs\/heads\/\S+)\n?$/.exec(
+      new TextDecoder().decode(fs.readFileBytesSync(head)),
+    )?.[1];
+    if (branch === undefined || fs.existsSync(`${root}/.git/${branch}`)) return false;
+  }
+  return !(await hasUserCommits(fs, root, g));
+}
+
 /**
  * Make a freshly-seeded Starter look like a normal project checkout: one real
  * root commit on `main`; ignored files and dependency trees stay outside it.
@@ -107,8 +160,10 @@ export async function ensureStarterInitialCommit(fs: FsSync, root: string): Prom
   // The terminal makes it at its first use; git stops at `gitdir:~/` where its parent is not there.
   fs.mkdirSync(projectHome(root), { recursive: true });
   const g = projectGit(fs, root);
-  if (!fs.existsSync(`${root}/.git/HEAD`)) await g.init();
-  if ((await headCommitOid(g)) !== null) return null;
+  const hasHead = fs.existsSync(`${root}/.git/HEAD`);
+  if (hasHead && (await headCommitOid(g)) !== null) return null;
+  if (!(await unbornAsStarterLeavesIt(fs, root, g))) return null;
+  if (!hasHead) await g.init();
   await resetInterruptedStarterIndex(fs, root);
 
   const hasChanges = await stageInitialTree(g);
