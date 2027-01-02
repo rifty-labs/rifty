@@ -5,7 +5,13 @@
  * natural exit's status (`status`, and `rejection` for the reports V8 recorded) would let them in.
  */
 import { primordials } from '@riftydev/io';
-import { isNodeProcessExiting, wrapFunction, wrapMethod } from '@riftydev/runtime-js/internal';
+import {
+  isNodeProcessExiting,
+  trackPlatformTask,
+  wakeDrain,
+  wrapFunction,
+  wrapMethod,
+} from '@riftydev/runtime-js/internal';
 
 export function gatePlatformTasks(process: object): void {
   const gated = (run: (value: unknown) => unknown) => (value: unknown) => {
@@ -25,8 +31,16 @@ export function gatePlatformTasks(process: object): void {
         __proto__: null,
         value: undefined,
       } as PropertyDescriptor);
+      const done = trackPlatformTask(false);
       result.value = new primordials.Promise((resolve) => {
-        primordials.PromisePrototypeThen(pending, gated(resolve));
+        primordials.PromisePrototypeThen(
+          pending,
+          (value: unknown) => {
+            done();
+            if (!isNodeProcessExiting(process)) return resolve(value);
+          },
+          done,
+        );
       });
       return result;
     });
@@ -37,7 +51,15 @@ export function gatePlatformTasks(process: object): void {
       const cleanup = args.length > 0 ? (args[0] as (held: unknown) => void) : undefined;
       if (typeof cleanup !== 'function')
         return primordials.ReflectConstruct(target, args, newTarget);
-      const run = gated((held) => primordials.ReflectApply(cleanup, undefined, [held]));
+      const run = gated((held) => {
+        try {
+          return primordials.ReflectApply(cleanup, undefined, [held]);
+        } finally {
+          // Wake any parked drain for one host turn so isolated-vm's TaskEpilogue
+          // flushes unhandled rejections created inside the finalizer callback.
+          wakeDrain();
+        }
+      });
       return primordials.ReflectConstruct(target, [run], newTarget);
     },
   });

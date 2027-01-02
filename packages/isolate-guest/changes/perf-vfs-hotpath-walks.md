@@ -1,0 +1,1 @@
+- `templateIndex.analysis` decodes precomputed module analysis records with chunked primordial-safe `readUtf16` instead of 1-char string concatenation and caches parsed `ModuleAnalysis` per untouched template bytes view.

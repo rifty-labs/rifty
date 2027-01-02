@@ -3,6 +3,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutError } from './_git-checkout.ts';
 import { GitUsageError } from './_git-options.ts';
+import { quotePath } from './_git-quote.ts';
 import { PatternError, parsePattern } from './_posix-regex.ts';
 import { lineMatcher } from './_regex-match.ts';
 
@@ -127,17 +128,12 @@ export async function doConfig(
       return 1;
     }
     const found = entries.filter((entry) => matches(entry.key));
-    // Unscoped queries follow includes in Git. Never report a partial list.
-    if (
-      !local &&
-      (action !== 'get' || origin || !found.length) &&
-      entries.some(({ key }) => /^(include\.path|includeif\..*\.path)$/.test(key))
-    )
-      throw new NotImplementedError('git.config.include');
     if (action !== 'list' && !found.length) return 1;
     const separator = nul ? '\n' : action === 'list' ? '=' : ' ';
     for (const entry of action === 'get' ? found.slice(-1) : found) {
-      const source = origin ? entry.origin + (nul ? '\0' : '\t') : '';
+      // git reads no `core.quotePath` here.
+      const quoted = () => entry.origin.replace(/(?<=^file:).*/s, (file) => quotePath(file, true));
+      const source = origin ? (nul ? `${entry.origin}\0` : `${quoted()}\t`) : '';
       const label = keyed ? '' : entry.key + (entry.value === undefined ? '' : separator);
       ctx.stdout.write(configOutput(source + label + (entry.value ?? '') + (nul ? '\0' : '\n')));
     }

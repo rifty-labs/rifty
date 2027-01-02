@@ -1,0 +1,25 @@
+// Browser probe's program (and Node's: node <copy>.cjs 1200 1000 1000): the owner turns busy inside a child's first snapshot of a tree.
+// argv: <files> <block ms> <lead ms,...>. Each child watches its own tree of <files> recursively; the root blocks <lead> ms after `go`. The child adds an entry in the
+// watch's own turn and another 3 s later (the block over). `first` = the one before the first answered poll.
+const { spawn } = require('node:child_process'); const fs = require('node:fs'); const path = require('node:path'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const [, , a, b, c] = process.argv;
+if (a === 'child') {
+  const root = path.join(__dirname, b);
+  process.stdin.once('data', () => {
+    const seen = []; let error = null; const t = Date.now();
+    try { fs.watch(root, { recursive: true, interval: 100 }, (e, n) => seen.push(e + ' ' + n)); } catch (e) { error = String(e.code || e.message); }
+    const took = Date.now() - t; fs.writeFileSync(path.join(root, 'first'), '1');
+    setTimeout(() => fs.writeFileSync(path.join(root, 'later'), '1'), 3000);
+    setTimeout(() => { console.log(JSON.stringify({ tree: b, error, took, seen })); process.exit(); }, 15000);
+  });
+  console.log('ready');
+} else (async () => {
+  for (const lead of c.split(',').map(Number)) {
+    const name = 'tree-' + a + '-' + lead; const root = path.join(__dirname, name); fs.rmSync(root, { recursive: true, force: true });
+    for (let d = 0; d < 20; d++) { fs.mkdirSync(path.join(root, 'd' + d), { recursive: true }); for (let i = 0; i < a / 20; i++) fs.writeFileSync(path.join(root, 'd' + d, 'f' + i), '1'); }
+    const child = spawn(process.execPath, [__filename, 'child', name]); let out = ''; child.stderr.on('data', (x) => (out += x)); await new Promise((r) => child.stdout.once('data', r)); child.stdout.on('data', (x) => (out += x));
+    const closed = new Promise((r) => child.on('close', r)); child.stdin.write('go'); await sleep(lead);
+    const t = Date.now(); while (Date.now() - t < +b); await closed; console.log('block', b, 'lead', lead, out.trim());
+  }
+  process.exit(0);
+})();

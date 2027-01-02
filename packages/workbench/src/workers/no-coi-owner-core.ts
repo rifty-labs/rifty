@@ -33,7 +33,7 @@ import {
   validateCommandInput,
   validateProjectOptions,
 } from '@riftydev/runtime-js/internal/runtime-worker-boot';
-import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
+import { INSTALL_RECORD_SUFFIX, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-context.ts';
 import { installToolchainCloseSignal } from './no-coi-owner-close.ts';
@@ -269,7 +269,7 @@ async function installManifest(
     index > 0 && part === 'node_modules' ? [parts.slice(0, index).join('/') || '/'] : [],
   );
   for (const root of [...ancestors, input.cwd])
-    projectContext.assertWritable(`${root}/node_modules/${INSTALL_STAMP_BASENAME}`);
+    projectContext.assertWritable(`${root}${INSTALL_RECORD_SUFFIX}`);
   projectContext.assertWritable(`${input.cwd}/package-lock.json`);
   if (npm && npm.request.packageSpecs.length > 0)
     projectContext.assertWritable(`${input.cwd}/package.json`);
@@ -438,7 +438,7 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
   if (runtimeBackend === 'memory' || runtimeBackend !== state.vfsBackend) {
     // The trusted recovery image includes the owner's read-only twin cache.
     const fs = installContext.fs;
-    const suffix = `/node_modules/${INSTALL_STAMP_BASENAME}`;
+    const suffix = INSTALL_RECORD_SUFFIX;
     const claims = state.files.filter((file) => file.path.endsWith(suffix));
     // A retained host snapshot owns these claims. Revoke old disk markers
     // before replacement; publish them only after all ordinary bytes persist.

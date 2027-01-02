@@ -1,0 +1,60 @@
+// The browser probes' program, and Node's: a parent blocks (owner busy) while its child calls fs.watch.
+import { SYNC_FS_TIMEOUT_MS } from '../../packages/service-worker/src/sync-fs-bridge.ts';
+
+export const BLOCK_MS = 1.5 * SYNC_FS_TIMEOUT_MS;
+// Probe only: longer than a wait and its repeat.
+export const LONG_MS = 2.2 * SYNC_FS_TIMEOUT_MS;
+export const program = `
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const BLOCK = ${BLOCK_MS};
+const LONG = ${LONG_MS};
+const [, , role, asked] = process.argv;
+const variant = asked && asked.replace('-long', '');
+if (role === 'child') {
+  const root = path.join(__dirname, 'w-' + asked);
+  const seen = [];
+  const end = (extra) => { console.log(JSON.stringify({ variant: asked, seen, ...extra })); process.exit(); };
+  const target = variant === 'file' ? path.join(root, 'f') : root;
+  const watchIt = () => fs.watch(target, { interval: 100, recursive: variant === 'recursive' }, (e, n) => seen.push(e + ' ' + n));
+  const edit = () => variant === 'file' ? fs.writeFileSync(target, '22') : fs.writeFileSync(path.join(root, 'new'), '1');
+  if (variant === 'late') {
+    watchIt();
+    process.stdin.once('data', () => setTimeout(() => end({}), 3000));
+    setTimeout(() => console.log('ready'), 500);
+  } else {
+    process.stdin.once('data', () => {
+      const t0 = Date.now();
+      let error = null;
+      try { watchIt(); } catch (e) { error = String(e.code || e.message); }
+      const took = Date.now() - t0;
+      edit();
+      setTimeout(() => end({ error, took }), 3000);
+    });
+    console.log('ready');
+  }
+} else {
+  (async () => {
+    for (const v of '__VARIANTS__'.split(',')) {
+      const root = path.join(__dirname, 'w-' + v);
+      fs.mkdirSync(root, { recursive: true });
+      if (v.startsWith('file')) fs.writeFileSync(path.join(root, 'f'), '1');
+      const child = spawn(process.execPath, [__filename, 'child', v]);
+      let out = '';
+      await new Promise((resolve) => {
+        child.stdout.once('data', () => {
+          if (v === 'late') fs.writeFileSync(path.join(root, 'new'), '1');
+          else child.stdin.write('go');
+          const blocked = Date.now();
+          for (; Date.now() - blocked < (v.endsWith('-long') ? LONG : BLOCK););
+          if (v === 'late') child.stdin.write('go');
+          child.stdout.on('data', (d) => (out += d));
+          child.on('close', resolve);
+        });
+      });
+      process.stdout.write(out);
+    }
+  })();
+}
+`;

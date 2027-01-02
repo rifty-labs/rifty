@@ -8,7 +8,13 @@ import {
   TextDecoder as GuestDecoder,
   TextEncoder as GuestEncoder,
 } from '../src/guest/node-encoding.ts';
-import { encodeLatin1, encodeUtf8, encodeUtf16le } from '../src/guest/text-codec.ts';
+import {
+  decodeUtf8,
+  encodeIntoUtf8,
+  encodeLatin1,
+  encodeUtf8,
+  encodeUtf16le,
+} from '../src/guest/text-codec.ts';
 
 // Deterministic PRNG so a failure reproduces.
 function prng(seed: number): () => number {
@@ -285,5 +291,142 @@ describe('guest UTF-8 decode of long ASCII runs vs Node', () => {
     } finally {
       for (const [k, d] of saved) Object.defineProperty(proto, k, d as PropertyDescriptor);
     }
+  });
+});
+
+describe('guest UTF-8 codec fast paths, buffer tightness, and prototype pollution vs Node', () => {
+  it('pure ASCII (short, 64KB, 256KB) and mixed ASCII+UTF-8 match Node for decode, encode, encodeInto', () => {
+    const inputs = [
+      '',
+      'a',
+      'ab',
+      'abc',
+      'abcd',
+      'hello world',
+      'x'.repeat(65_535),
+      'x'.repeat(65_536),
+      'x'.repeat(65_537),
+      'y'.repeat(262_143),
+      'y'.repeat(262_144),
+      'y'.repeat(262_145),
+      `// Copyright © 2026\n${'const a = 1;\n'.repeat(8000)}`,
+      `${'a'.repeat(50_000)}😀${'b'.repeat(70_000)}é${'c'.repeat(5)}`,
+      '日本語'.repeat(10_000),
+      'é€😀\ud800\udfff\udc00\ud800',
+    ];
+    const nodeEnc = new TextEncoder();
+    const guestEnc = new GuestEncoder();
+    const nodeDec = new TextDecoder();
+    const guestDec = new GuestDecoder();
+
+    for (const s of inputs) {
+      const wantBytes = nodeEnc.encode(s);
+      const gotDirect = encodeUtf8(s);
+      const gotGuest = guestEnc.encode(s);
+      expect(Buffer.compare(gotDirect, wantBytes)).toBe(0);
+      expect(Buffer.compare(gotGuest, wantBytes)).toBe(0);
+      // Must not leak an oversized backing ArrayBuffer (matches Node's TextEncoder.encode).
+      expect(gotDirect.buffer.byteLength).toBe(gotDirect.byteLength);
+      expect(gotGuest.buffer.byteLength).toBe(gotGuest.byteLength);
+      expect(wantBytes.buffer.byteLength).toBe(wantBytes.byteLength);
+
+      // Decode directly and through a non-zero byteOffset view.
+      const padded = new Uint8Array(wantBytes.length + 11);
+      padded.fill(0xff);
+      padded.set(wantBytes, 5);
+      const view = padded.subarray(5, 5 + wantBytes.length);
+      const wantStr = nodeDec.decode(view);
+      expect(decodeUtf8(view, false, false)).toBe(wantStr);
+      expect(decodeUtf8(view, true, false)).toBe(wantStr);
+      expect(guestDec.decode(view)).toBe(wantStr);
+
+      // encodeInto into a non-zero byteOffset destination view (both full-fit and truncated).
+      for (const cap of [0, 3, 7, Math.min(wantBytes.length, 1024), wantBytes.length + 4]) {
+        const aBacking = new Uint8Array(cap + 9).fill(0xaa);
+        const bBacking = new Uint8Array(cap + 9).fill(0xaa);
+        const aDest = aBacking.subarray(4, 4 + cap);
+        const bDest = bBacking.subarray(4, 4 + cap);
+        expect(encodeIntoUtf8(s, aDest)).toEqual(nodeEnc.encodeInto(s, bDest));
+        expect(Buffer.compare(aBacking, bBacking)).toBe(0);
+      }
+    }
+  });
+
+  it('streaming chunk splits mid-codepoint and mid-BOM match Node', () => {
+    // BOM + ASCII + 2-byte é + 3-byte € + 4-byte 😀 + ASCII
+    const payload = Uint8Array.from([
+      0xef, 0xbb, 0xbf, 0x61, 0x62, 0x63, 0x64, 0x65, 0xc3, 0xa9, 0xe2, 0x82, 0xac, 0xf0, 0x9f,
+      0x98, 0x80, 0x7a,
+    ]);
+    for (const ignoreBOM of [false, true]) {
+      for (const split of [1, 2, 3, 4]) {
+        const g = new GuestDecoder('utf-8', { ignoreBOM });
+        const n = new TextDecoder('utf-8', { ignoreBOM });
+        let gs = '';
+        let ns = '';
+        for (let at = 0; at < payload.length; at += split) {
+          const chunk = payload.subarray(at, at + split);
+          gs += g.decode(chunk, { stream: true });
+          ns += n.decode(chunk, { stream: true });
+        }
+        expect(gs + g.decode()).toBe(ns + n.decode());
+      }
+    }
+  });
+
+  it('encode/decode resist prototype pollution of subarray, set, charCodeAt, fromCharCode, call', () => {
+    const proto = Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array;
+    const savedSubarray = proto.subarray;
+    const savedSet = proto.set;
+    const savedCharCodeAt = String.prototype.charCodeAt;
+    const savedFromCharCode = String.fromCharCode;
+    const savedCall = Function.prototype.call;
+    const sample = `${'hello-world!'.repeat(10)}é€😀${'ascii-tail'.repeat(10)}`;
+    const expected = new TextEncoder().encode(sample);
+    const padded = new Uint8Array(expected.length + 6);
+    padded.set(expected, 3);
+    const view = padded.subarray(3, 3 + expected.length);
+    const dest = new Uint8Array(expected.length);
+    let encoded: Uint8Array;
+    let into: { read: number; written: number };
+    let decoded: string;
+    let latin1: Uint8Array;
+    let utf16le: Uint8Array;
+    try {
+      proto.subarray = () => {
+        throw new Error('poisoned subarray');
+      };
+      proto.set = () => {
+        throw new Error('poisoned set');
+      };
+      String.prototype.charCodeAt = () => {
+        throw new Error('poisoned charCodeAt');
+      };
+      String.fromCharCode = () => {
+        throw new Error('poisoned fromCharCode');
+      };
+      Function.prototype.call = () => {
+        throw new Error('poisoned call');
+      };
+
+      encoded = encodeUtf8(sample);
+      into = encodeIntoUtf8(sample, dest);
+      decoded = decodeUtf8(view, true, false);
+      latin1 = encodeLatin1('ABCD');
+      utf16le = encodeUtf16le('AB');
+    } finally {
+      proto.subarray = savedSubarray;
+      proto.set = savedSet;
+      String.prototype.charCodeAt = savedCharCodeAt;
+      String.fromCharCode = savedFromCharCode;
+      Function.prototype.call = savedCall;
+    }
+    expect(Buffer.compare(encoded, expected)).toBe(0);
+    expect(encoded.buffer.byteLength).toBe(encoded.byteLength);
+    expect(into).toEqual({ read: sample.length, written: expected.length });
+    expect(Buffer.compare(dest, expected)).toBe(0);
+    expect(decoded).toBe(sample);
+    expect(Buffer.compare(latin1, Buffer.from('ABCD', 'latin1'))).toBe(0);
+    expect(Buffer.compare(utf16le, Buffer.from('AB', 'utf16le'))).toBe(0);
   });
 });

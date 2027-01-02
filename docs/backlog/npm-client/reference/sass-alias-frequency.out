@@ -1,0 +1,79 @@
+"npm:sass-embedded" filename:package.json => total_count 69, returned 69
+distinct blobs 60; unreadable 0; in forks 0; distinct repos 55
+
+## by place of the alias × sass-embedded beside (a manifest may count in several rows)
+  1  dependencies keyed sass; sass-embedded beside: no
+ 37  devDependencies keyed sass; sass-embedded beside: no
+  6  devDependencies keyed sass; sass-embedded beside: yes
+  2  no alias value (text only); sass-embedded beside: no
+  3  overrides keyed sass; sass-embedded beside: yes
+ 10  pnpm.overrides keyed sass; sass-embedded beside: no
+  1  pnpm.overrides keyed sass; sass-embedded beside: yes
+  1  resolutions keyed sass; sass-embedded beside: no
+
+## the alias keyed `sass`, manifests
+npm dependency fields (dependencies/devDependencies/optional/peer): beside 6, alone 38
+npm overrides (any depth): beside 3, alone 0
+yarn resolutions / pnpm.overrides (not npm's): 12
+
+## every manifest
+  redis/RedisInsight/package.json: devDependencies:sass; sass-embedded beside false
+  opensubsonic/opensubsonic.github.io/package.json: overrides:sass; sass-embedded beside true
+  iTwin/iTwinUI/package.json: resolutions:sass; sass-embedded beside false; packageManager pnpm@9.1.0
+  KaotoIO/kaoto/packages/forms/package.json: devDependencies:sass; sass-embedded beside true
+  KaotoIO/kaoto/packages/kaoto-web/package.json: devDependencies:sass; sass-embedded beside true; packageManager yarn@4.18.1
+  use-bootstrap/use-bootstrap-tag/package.json: devDependencies:sass; sass-embedded beside false
+  jooosi-project/windpress/package.json: devDependencies:sass; sass-embedded beside false; packageManager pnpm@12.0.0
+  KaotoIO/kaoto/packages/ui/package.json: devDependencies:sass; sass-embedded beside true
+  Interlisp/Interlisp.github.io/package.json: overrides:sass; sass-embedded beside true
+  diamond-diadem/diamond-diadem.github.io/package.json: overrides:sass; sass-embedded beside true
+  use-bootstrap/use-bootstrap-toaster/package.json: devDependencies:sass; sass-embedded beside false
+  melittleman/BlazorViteDemo/package.json: devDependencies:sass; sass-embedded beside false
+  lexa-zxc/viteverst/package.json: devDependencies:sass; sass-embedded beside false
+  tfukaza/SnapEngineJS/website/package.json: devDependencies:sass; sass-embedded beside false
+  use-bootstrap/use-bootstrap-dialog/package.json: devDependencies:sass; sass-embedded beside false
+  jeroenverspeek/hexaturion/package.json: -; sass-embedded beside false
+  umutulasaydin/meditem/package.json: devDependencies:sass; sass-embedded beside false
+  RoguePiranha/roguedev_template/package.json: devDependencies:sass; sass-embedded beside false
+  mdzubayertalukder/landing_page_multipurc/package.json: devDependencies:sass; sass-embedded beside false
+  unistudioco/polysaas/package.json: devDependencies:sass; sass-embedded beside false
+  coderyyx/base-monorepo/examples/ui/package.json: devDependencies:sass; sass-embedded beside false; packageManager pnpm@9.15.4
+  biancaurendell/Aemeath-Tab/package.json: pnpm.overrides:sass; sass-embedded beside true
+  wassimmayyasi/wassimmayyasi.github.io/package.json: devDependencies:sass; sass-embedded beside true
+  AlanGreene/dashboard-next/package.json: devDependencies:sass; sass-embedded beside false
+  rastereo/webletter-front/package.json: devDependencies:sass; sass-embedded beside false
+  Martin-Ferrero-Thompson/fleet-mucky-mayhem/package.json: devDependencies:sass; sass-embedded beside false
+  27rogi/helperscript/package.json: -; sass-embedded beside false
+  kreker2112/Task/package.json: devDependencies:sass; sass-embedded beside false
+  hamzaalie/mojebleskai/package.json: devDependencies:sass; sass-embedded beside false
+  coderyyx/base-monorepo/apps/playground/package.json: devDependencies:sass; sass-embedded beside false
+  iamlasse/hybridly-ai/package.json: devDependencies:sass; sass-embedded beside false
+  yan041108/Full.NET/clients/uniapp/package.json: devDependencies:sass; sass-embedded beside true
+  daysidestation/dayside-station/frontend/package.json: devDependencies:sass; sass-embedded beside true
+  diPencil/supportplusmena/package.json: devDependencies:sass; sass-embedded beside false
+  ACRT-EVAL/sharp-284-cr1/package.json: devDependencies:sass; sass-embedded beside false
+  japolyak/TutorillaBot/src/web_app/package.json: devDependencies:sass; sass-embedded beside false
+  tangwulin/TinyTools.Desktop/package.json: devDependencies:sass; sass-embedded beside false
+  Slavo775/DailyHelper/apps/frontend/package.json: devDependencies:sass; sass-embedded beside false
+  pocslover31-code/jetpack/projects/plugins/inspect/package.json: devDependencies:sass; sass-embedded beside false
+  js13kGames/web/clients/website/package.json: devDependencies:sass; sass-embedded beside false
+  semyonov12/eco-center/package.json: devDependencies:sass; sass-embedded beside false
+  irony-man/waiter/common/static_dev/common/package.json: devDependencies:sass; sass-embedded beside false
+  demesup/universe-ui/package.json: devDependencies:sass; sass-embedded beside false; packageManager pnpm@8.14.0
+  indonesiabiglobal/bea-cukai-frontend/package.json: devDependencies:sass; sass-embedded beside false
+  ayoeze191/Vuerojs/package.json: pnpm.overrides:sass; sass-embedded beside false
+  vovamushak/Vuero/package.json: pnpm.overrides:sass; sass-embedded beside false
+  nitori/spacewar/client/package.json: devDependencies:sass; sass-embedded beside false
+  ayoeze191/MyVueroApp/package.json: pnpm.overrides:sass; sass-embedded beside false
+  VoidAshfak/mamla/package.json: pnpm.overrides:sass; sass-embedded beside false
+  andysu42/eip-demo-20231013/package.json: pnpm.overrides:sass; sass-embedded beside false
+  hellerphilipp/codecore.ch/template/package.json: devDependencies:sass; sass-embedded beside false
+  pocslover31-code/jetpack/projects/js-packages/image-guide/package.json: devDependencies:sass; sass-embedded beside false
+  ThanhTungEric/fcmas_edunet/package.json: dependencies:sass; sass-embedded beside false; packageManager yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e
+  BADOU-Conrad/tranxact-pay-dashboard/Tpay-users/package.json: devDependencies:sass, pnpm.overrides:sass; sass-embedded beside false
+  Oguri-Dev/remote-generator/FrontEnd/package.json: pnpm.overrides:sass; sass-embedded beside false
+  salmansadiq1015/VMS.Arez/Admin Portal/package.json: pnpm.overrides:sass; sass-embedded beside false
+  salmansadiq1015/VMS.Arez/Customer Portal/package.json: pnpm.overrides:sass; sass-embedded beside false
+  alges22/projets01/simveb-backoffice-develop/package.json: pnpm.overrides:sass; sass-embedded beside false; packageManager pnpm@9.15.4+sha512.b2dc20e2fc72b3e18848459b37359a32064663e5627a51e4c74b2c29dd8e8e0491483c3abb40789cfd578bf362fb6ba8261b05f0387d76792ed6e23ea3b1b6a0
+  pezhik/skilltotal/tests/eval_corpus/rules/ST-DEP-TYPOSQUAT/silent/honest-npm-aliases/package.json: devDependencies:sass; sass-embedded beside false
+  alamrpi/shop-desk/src/ShopDesk.UI/wwwroot/assets/vendor/bootstrap-tag/package.json: devDependencies:sass; sass-embedded beside false

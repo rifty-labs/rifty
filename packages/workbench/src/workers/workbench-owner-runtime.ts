@@ -6,7 +6,6 @@ import {
 } from './playground-package-mutations.ts';
 /// <reference lib="webworker" />
 
-import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { inheritGuestMaxCpus } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { inheritVfsMirrors } from '@riftydev/kernel/internal';
@@ -27,6 +26,7 @@ import {
   ensureStarterInitialCommit,
 } from '../glue/git-initial-baseline.ts';
 import { NPM_INSTALL } from '../glue/npm-entry.ts';
+import { projectGit } from '../glue/project-git.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { signalNpm } from '../glue/shell-processes.ts';
 import { installSqliteOwner } from '../glue/sqlite-owner.ts';
@@ -648,9 +648,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             const initialOid = await ensureStarterInitialCommit(syncMirror(), projectRoot);
             if (initialOid !== null) starterInitialOids.set(projectRoot, initialOid);
           });
-          const git = makeGit({
-            fs: vfsToGitFs(syncMirror()),
-            dir: projectRoot,
+          const git = projectGit(syncMirror(), projectRoot, {
             assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
           });
           playgroundTools = await createOwnerPlaygroundSessionTools({

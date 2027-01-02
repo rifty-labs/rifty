@@ -259,3 +259,24 @@ describe('applyEdits: ranges', () => {
       );
     });
 });
+
+describe('applyEdits: trackUndo=false', () => {
+  it('renders identical body and columnShifts while skipping undo records', () => {
+    const source = 'import a from "x";\r\na(1) + b;\ra\nb;\n';
+    const producers: readonly (readonly EsmEdit[])[] = [
+      [{ start: 0, end: 18, text: '/*imp*/' }],
+      [
+        { start: 20, end: 22, text: '(0,__s.a)(', read: 3, call: 9 },
+        { start: 27, end: 28, text: '__s.b', read: 0 },
+        { start: 20, end: 28, open: 'new(ª?.a)(', close: ',ªc)?.ª', value: true },
+        { start: 30, end: 31, text: '' },
+      ],
+    ];
+    const tracked = applyEdits(source, producers, true);
+    const untracked = applyEdits(source, producers, false);
+    expect(untracked.body).toBe(tracked.body);
+    expect(untracked.columnShifts).toEqual(tracked.columnShifts);
+    expect(tracked.undo.length).toBeGreaterThan(0);
+    expect('undo' in untracked).toBe(false);
+  });
+});

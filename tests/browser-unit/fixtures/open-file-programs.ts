@@ -158,7 +158,12 @@ export const openFilePrograms: readonly NodeFileProgram[] = [
     files: { 'main.js': rmOpenFileCase.code },
     argv: ['main.js'],
   },
-  { name: 'fs-rm-recursive-watch', files: { 'main.js': rmWatchCase.code }, argv: ['main.js'] },
+  {
+    name: 'fs-rm-recursive-watch',
+    files: { 'main.js': rmWatchCase.code },
+    argv: ['main.js'],
+    nodeDeclared: rmWatchCase.nodeDeclared,
+  },
 ];
 
 /** no-COI children need the Service Worker: `tests/no-coi/no-coi-child-processes.spec.ts` runs it there. */

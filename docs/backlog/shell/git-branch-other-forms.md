@@ -95,8 +95,6 @@ beside `^refs/heads/side`, and without the `^` line, git deletes as rifty does. 
 | a tag of a file as `<tree-ish>` | `fatal: unable to read tree (<oid>)` | other words, exit 128 too |
 | a fetch line with `@` as its source (`+@:refs/remotes/origin/x`) | valid | the guess refuses by name |
 | `a.lock./b` in a fetch line | valid | the guess refuses by name |
-| `git branch -d`, `-v`, `-u`, `--track` with `[include]` in `.git/config` | read | `Not implemented: git.config`, nothing changes |
-| `git branch new <start>` with `[include]` in `.git/config` | read: a remote there counts | as if the file were not there |
 | `git switch -c l`, `checkout -b l` without a start, `branch.autoSetupMerge=always` | `l` follows the current branch | follows nothing (`git branch l` is right) |
 | `-a` beside a tag called `origin/main` | `remotes/origin/HEAD -> remotes/origin/main` | `-> origin/main` |
 | `-vv`, `status -sb`: `merge = refs/remotes/origin/HEAD` with `remote = .` | `origin/main`, where it leads | `origin` |
