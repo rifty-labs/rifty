@@ -90,8 +90,8 @@ type SessionState = {
   /** Initial-open/admission/close outcome unknown; close is the only recovery operation. */
   fence?: Error;
   close?: PendingClose;
-  /** Last admitted run authorized to deliver output after its exit. */
-  trailing?: { readonly rid: string; readonly sink: ExecOptions['onChunk'] };
+  /** Admitted runs' sinks: a job of a line prints under that line's `rid` after its exit. */
+  readonly trailing: Map<string, ExecOptions['onChunk']>;
 };
 
 export interface PtyClientDeps {
@@ -184,6 +184,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         activeRid: null,
         opened: false,
         closed: false,
+        trailing: new Map(),
       };
       sessions.set(sid, s);
     }
@@ -192,7 +193,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
 
   function fenceSession(s: SessionState, error: Error): Error {
     s.fence ??= error;
-    s.trailing = undefined;
+    s.trailing.clear();
     return s.fence;
   }
 
@@ -223,14 +224,14 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
   }
 
   function retireTrailing(state: SessionState, rid?: string): void {
-    if (rid === undefined || state.trailing?.rid === rid) state.trailing = undefined;
+    for (const each of rid ? [rid] : [...state.trailing.keys()]) state.trailing.delete(each);
   }
 
   function runSid(rid: string): string | undefined {
     const active = runs.get(rid);
     if (active && acceptsRunCorrelation(sessions.get(active.sid))) return active.sid;
     for (const [sid, state] of sessions) {
-      if (acceptsRunCorrelation(state) && state.trailing?.rid === rid) return sid;
+      if (acceptsRunCorrelation(state) && state.trailing.has(rid)) return sid;
     }
     return undefined;
   }
@@ -812,7 +813,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
           }
           disarmDeadline(run);
           run.admitted = true;
-          s.trailing = { rid: run.rid, sink: run.onChunk };
+          s.trailing.set(run.rid, run.onChunk);
           try {
             run.onStart?.(frame.rid);
           } catch (error) {
@@ -834,8 +835,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
           const run = runs.get(frame.rid);
           const state = sessions.get(frame.sid);
           const sink = acceptsRunCorrelation(state)
-            ? (run?.onChunk ??
-              (state.trailing?.rid === frame.rid ? state.trailing.sink : undefined))
+            ? (run?.onChunk ?? state.trailing.get(frame.rid))
             : undefined;
           sink?.(dec.decode(frame.data), frame.stream);
           return;
