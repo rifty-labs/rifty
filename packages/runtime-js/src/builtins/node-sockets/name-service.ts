@@ -90,11 +90,11 @@ function checkRecord(type: unknown): void {
   validateString(type, 'rrtype');
   if (!RECORDS.test(type as string)) throw new codes.ERR_INVALID_ARG_VALUE('rrtype', type);
 }
-/** `localhost`, which c-ares knows with no name server; any other name needs one. */
+/** `localhost` in any case, with its dot or not, which the machine's resolver answers (RFC 6761); any other name needs a server. */
 function records(of: string, name: unknown, given: unknown): unknown[] {
   const type = of || (typeof given === 'string' ? given : 'A');
   const address = /^(?:4|A)$/.test(type) ? '127.0.0.1' : /^(?:6|AAAA)$/.test(type) ? '::1' : '';
-  if (name !== 'localhost' || !address)
+  if (typeof name !== 'string' || !/^localhost\.?$/i.test(name) || !address)
     throw new NotImplementedError(`dns.resolve${of}('${name}')`, 'no DNS server can be asked');
   return [of && (given as { ttl?: unknown } | null)?.ttl ? { address, ttl: 0 } : address];
 }

@@ -88,3 +88,7 @@ flattened to an object, a server process's death unseen.
 - Lock: `navigator.locks` guards OPFS owners elsewhere; here it signals a realm's death and a bound
   port, guards no state.
 - Backpressure: credit in bytes; the WebSocket bridge and the preview have none to share.
+
+## Corrections
+
+- 2027-01-01: §1 «Every spelling of loopback … names the project: one expression in io, `loopbackHost`»: the expression reads a host a URL has written out; a bare host (`net.connect`, `tls.connect`, `https.request` and `dns` by options) was taken as the program spelled it. The numbers `getaddrinfo` reads (`127.1`, `0x7f.1`, `0177.0.0.1`, `2130706433`, `0`), `localhost` in IDNA's spellings and, for `dns`, in capitals or with its dot were not the project: `net.connect` to them went to the page's `fetch` of `http://127.0.0.1:<port>`, `http://0.0.0.0:<port>` or `http://localhost:<port>`, the user's machine (Chromium, COI and no-COI: 40 requests of one program heard there), as did `127.0.0.1.` and `%6Cocalhost`, which Node finds nowhere. C07: a bare host is read as Node's `getaddrinfo` reads it (`inet_aton`, IDNA) before the expression, and one that is still no loopback but whose URL is reaches no page `fetch`: Node's `ENOTFOUND` (`socket-peer.ts` `nowhere`). `*.localhost` stays the user's machine.

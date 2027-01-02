@@ -29,8 +29,19 @@ no address, and a cell of the table has no bit left for one (`TAKES`, `BYTES`). 
 `localhost` is `127.0.0.1` alone. On a machine whose hosts file has `::1` for it too, Node's socket tells of both, a `'lookup'` and a
 `'connectionAttempt'` each, and goes on to the second where the first refuses; rifty tells of one (seen in CI, 2026-12-28).
 
-`net.connect` to `127.1`, `0` or `0x7f000001` goes outside; Node's resolver reads each as an IPv4 address of
-the loopback. `fetch` and `http.request` reach the project: a URL writes them out (seen in review, 2026-12-29).
+Since C07 (2027-01-01) a bare host in another spelling is the project as its canonical address is, so it shares
+this difference. With a server at `listen(0, '::1')`, Node 24.16.0 gives `ECONNREFUSED` and rifty connects, in 18 cells
+of the C07 matrix in the parity runner: `net.connect(port, host)` and `net.connect({ host })` to `127.1`, `127.0.1`,
+`0x7f.1`, `0x7f.0.0.1`, `0177.0.0.1`, `2130706433`, `0x7f000001`, `0` and a full-width `localhost`. On main these
+matched Node only by chance: the socket went outside and was refused there (in Chromium, `Failed to fetch`). There
+is also `https.get({ host })` to those numbers and to `LOCALHOST` / `LocalHost`, which was a `NotImplementedError`
+before, and nodemailer to the numbers (14 cells, no-COI).
+
+Linux takes `127.255.255.255` for a broadcast address: Node gives `ENETUNREACH` whatever the server listens at, rifty
+connects, by the address itself and since C07 by its other spellings (`127.16777215`, `0x7fffffff`).
+`http.request({ host: '127.1', family: 6 })` connects: Node gives `EAI_ADDRFAMILY`, as `net.connect` does here.
+Under a program's own `net.Socket.prototype.connect`, `'lookup'` and `'connectionAttempt'` say `127.0.0.1` for `127.2`
+and `0` too (Node: `127.0.0.2`, `0.0.0.0`), and come before the error of a lookup that fails.
 
 ## Question
 

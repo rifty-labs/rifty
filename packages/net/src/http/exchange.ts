@@ -3,7 +3,7 @@
  * Node's `fetch`.
  */
 import { type HttpExchange, deferTask, hasPortTable, isLoopbackUrl } from '@riftydev/io';
-import { isIP } from '@riftydev/io/internal';
+import { bareHost, isIP } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { askSiblingRealm } from '../cross-realm/loopback.ts';
 import { claimWon } from '../cross-realm/port-claim.ts';
@@ -27,7 +27,8 @@ export const CROSS_REALM_PROBE_MS = 500;
 
 /** The address of a loopback host, as a refusal names it: a literal as it is written, a name by `family`. */
 export function askedAddress(host: string, family?: unknown): string {
-  const literal = host.replace(/^\[|\]$/g, '');
+  // `127.1`: `127.0.0.1`.
+  const literal = bareHost(host.replace(/^\[|\]$/g, ''));
   if (isIP(literal)) return literal;
   return dnsFamily(family) === 6 ? '::1' : '127.0.0.1';
 }
