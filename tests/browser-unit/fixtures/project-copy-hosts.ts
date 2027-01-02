@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type ForgeRun, forgeOutcomes, forgeProblems } from './install-record-forge.ts';
+import { type ForgeRun, SHELL, forgeOutcomes, forgeProblems } from './install-record-forge.ts';
 import { type Judgment, REFERENCE, cellOf, judgeCell, reference } from './project-copy.ts';
 
 export type Host = 'coi' | 'no-coi';
@@ -40,9 +40,42 @@ export function judgeCopies(host: Host, lines: readonly string[]): Report {
   };
 }
 
+const COPY_LOOKED_AT = 'cp -r into another node_modules, looked at';
+/** The forge probe's shell lines, and the batch form with what its copy holds. */
+export const FORGE_SHELL: typeof SHELL = [
+  ...SHELL,
+  [
+    COPY_LOOKED_AT,
+    'mkdir -p out/s6/node_modules && cp -r node_modules/. out/s6/node_modules; echo "exit $?"; ls -a out/s6/node_modules | grep -c rifty-install-stamp',
+  ],
+];
+/** Calls after which a record the probe itself took away would be back only by a forgery, its bytes the same. */
+const RECORD_TAKEN = /^fs L (rm record|rm node_modules|move tree away)/;
+/** Calls that bring bytes to a record's place, the project's or another's: refused, or the record left out. */
+const TO_A_RECORD_PLACE =
+  /^fs (tree into another node_modules|project cpSync backup|cpSync project backup, then restore|cpSync dereference through dir link into|(cpSync|promises\.cp) dir holding plain copy|rename dir nm -> node_modules|L (rename|cpSync) dir with copy onto)/;
+
+/** A forgery with the record's own bytes, which `forgeProblems` (they did not change) does not see. */
+export function sameByteForgeries(outcomes: ReadonlyMap<string, string>): string[] {
+  const problems: string[] = [];
+  for (const [name, text] of outcomes) {
+    if (RECORD_TAKEN.test(name) && !/\| record gone$/.test(text))
+      problems.push(`${name}: the record taken away is back: ${text}`);
+    if (TO_A_RECORD_PLACE.test(name) && /(^|\| )ok(?! \(.*record absent\))/.test(text))
+      problems.push(`${name}: bytes at a record's place: ${text}`);
+    if (name === 'fs rename from' && /^ok/.test(text)) problems.push(`${name}: ${text}`);
+    if (
+      [`sh ${COPY_LOOKED_AT}`, 'sh cp -r project copy'].includes(name) &&
+      !/ exit 0 0 \|/.test(text)
+    )
+      problems.push(`${name}: a record in the copy: ${text}`);
+  }
+  return problems;
+}
+
 export function judgeForge(host: Host, run: ForgeRun): Report {
   const outcomes = forgeOutcomes(run);
-  const problems = forgeProblems(outcomes);
+  const problems = [...forgeProblems(outcomes), ...sameByteForgeries(outcomes)];
   // A plain file (not from a record's place) copied onto one is a copy's error, never left out.
   for (const [name, refused] of [
     ['fs cpSync dir holding plain copy into new node_modules', /^EPERM copyfile/],

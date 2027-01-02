@@ -3,10 +3,15 @@ import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
  * The SDK (no-COI): the same copies and forge probe as
  * `tests/browser-unit/workbench-project-copy.spec.ts`, over a project of `npm-tree-removal`'s registry.
  */
-import { PROBE, SHELL } from '../browser-unit/fixtures/install-record-forge.ts';
+import { PROBE } from '../browser-unit/fixtures/install-record-forge.ts';
 import { withRegistry } from '../browser-unit/fixtures/npm-express/oracle.ts';
 import { registry } from '../browser-unit/fixtures/npm-tree-removal.ts';
-import { judgeCopies, judgeForge, keep } from '../browser-unit/fixtures/project-copy-hosts.ts';
+import {
+  FORGE_SHELL,
+  judgeCopies,
+  judgeForge,
+  keep,
+} from '../browser-unit/fixtures/project-copy-hosts.ts';
 import { PROGRAM, cellLine, cells } from '../browser-unit/fixtures/project-copy.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
@@ -87,7 +92,7 @@ async function inSdk(
         origin: new URL(registryUpstream({})).origin,
         files: { ...files, 'package.json': PACKAGE_JSON },
         job,
-        shell: SHELL,
+        shell: FORGE_SHELL,
       },
     );
   });

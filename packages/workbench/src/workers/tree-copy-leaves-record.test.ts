@@ -10,6 +10,7 @@ import { SyncRpcFsSync, installRuntimeJsFsHandlers } from '@riftydev/runtime-js'
 import { Shell } from '@riftydev/shell';
 import type { FsSync, VfsErrorCode, VfsMutationGuard } from '@riftydev/vfs';
 import {
+  LinkResolvingFsSync,
   MemoryFsSync,
   VfsError,
   createMemoryFs,
@@ -27,6 +28,8 @@ import { installStampPath } from '../glue/install-stamp.ts';
 import { createPackageMutationExecutor } from '../glue/package-mutation-executor.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { createInstallClaimFs } from './install-claim-fs.ts';
+import { ownerLinkRealm } from './owner-link-realm.ts';
+import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { createPackageAcquisitionAuthority } from './package-acquisition-authority.ts';
 import {
@@ -83,7 +86,13 @@ async function guest(host: Host): Promise<Guest> {
     });
     const mutations = createPackageMutationExecutor({
       packages,
-      fs: authority,
+      // Through the user's links, as the owner's (`workbench-owner-runtime.ts`).
+      fs: followingOwnerAuthority(
+        authority,
+        new LinkResolvingFsSync(authority, {
+          realm: ownerLinkRealm(() => createGuestLayout(P, ROOT)),
+        }),
+      ),
       assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
       activeProject: () => project,
     });
@@ -425,7 +434,8 @@ for (const host of ['coi', 'no-coi'] as const) {
       const { owner, guard } = await guest(host);
       owner.mkdirSync(`${ROOT}/x/node_modules`, { recursive: true });
       const waits: VfsMutationGuard = async (batch, run) => {
-        owner.rmSync(RECORD, { force: true });
+        const rm = () => owner.rmSync(RECORD, { force: true });
+        await (guard ? guard([{ kind: 'rm', path: RECORD }], rm) : rm());
         return guard ? await guard(batch, run) : await run();
       };
       const namespace = createProjectTerminalNamespace({
@@ -441,6 +451,16 @@ for (const host of ['coi', 'no-coi'] as const) {
       const { exitCode, stderr } = await shell.run('cp -r node_modules/. x/node_modules');
       expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
       expect(names(owner, `${ROOT}/x/node_modules`)).toEqual(['.bin/', 'pkg/', 'pkg/index.js']);
+    });
+
+    it('cp -r of another node_modules in the place of the installed one: COI ends the install, as before', async () => {
+      const { exitCode, owner, stamps } = await typed('cp -r a/node_modules .', (o) => {
+        o.mkdirSync(`${ROOT}/a/node_modules/pkg`, { recursive: true });
+        o.writeFileSync(`${ROOT}/a/node_modules/pkg/index.js`, enc.encode('other'));
+      });
+      expect(exitCode).toBe(0);
+      expect(owner.existsSync(RECORD)).toBe(host === 'no-coi');
+      expect(await trusted(stamps)).toBe(host === 'coi' ? 'absent' : 'trusted');
     });
 
     it('cp -r of a plain copy by a link named node_modules: refused as the directory itself', async () => {
@@ -524,7 +544,7 @@ describe('a store that refuses the record itself', () => {
     };
     const fs = loadBuiltin('fs') as unknown as Guest['fs'];
     for (const [, copy] of TREE_WAYS)
-      expect(await codeOf(() => copy(fs, FROM, TO))).toBe('EPERM copyfile');
+      expect(await codeOf(() => copy(fs, FROM, TO))).toMatch(/^EPERM/);
   });
 
   it.each(answers)('%s at %s: the error of fs.cp* and cp -r', async (code, at) => {

@@ -47,8 +47,8 @@ Left:
     copied in");
   - another `node_modules` copied over an installed project's own (`fs.promises.cp`, `cp -r X/. node_modules`)
     replaces its packages, the record stays trusted (ADR-0307) and opening puts nothing back; before, the copy
-    stopped at the record. With COI `fs.cpSync` onto `node_modules` and `cp -r X/node_modules project/` revoke it,
-    as before, and opening installs;
+    stopped at the record. With COI `fs.cpSync` onto the open project's `node_modules` and
+    `cp -r X/node_modules .` revoke it, as before, and opening installs;
 - a removal resolved inside a contents scope (`git rm`) → EPERM;
 - the page's removal of it (HostCommit: a delete the page commits into the VFS) → EPERM. Only a
   program's removal is a revocation: its FIFO slot rewrites the record in place, then that same

@@ -6,8 +6,9 @@
 import { type Page, expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { gotoHarness } from './fixtures.ts';
-import { PROBE, SHELL } from './fixtures/install-record-forge.ts';
+import { PROBE } from './fixtures/install-record-forge.ts';
 import {
+  FORGE_SHELL,
   judgeCopies,
   judgeForge,
   keep,
@@ -90,7 +91,7 @@ async function inWorkbench(
         ...files,
       },
       job,
-      shell: SHELL,
+      shell: FORGE_SHELL,
     },
   );
 }
