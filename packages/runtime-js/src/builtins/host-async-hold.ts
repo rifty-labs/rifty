@@ -6,7 +6,11 @@
 import { primordials } from '@riftydev/io';
 import { cpuResumes, enqueueMicrotask } from '@riftydev/io/internal';
 import { withoutInsertions } from '../internal/async-context-text.ts';
-import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import {
+  ref as keepaliveRef,
+  unref as keepaliveUnref,
+  trackPlatformTask,
+} from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
 
@@ -59,7 +63,12 @@ export function holdHostIo(owner?: SameRealmCallbacks, kind?: string): () => voi
  * promise (never handed out) makes `then`'s SpeciesConstructor take `%Promise%` without a lookup.
  * Captured primordials only, no syntax through a prototype (`async-wasm.test.ts` poison rows).
  */
-export function hold<T>(value: T, plain: boolean, owner?: SameRealmCallbacks): T {
+export function hold<T>(
+  value: T,
+  plain: boolean,
+  owner?: SameRealmCallbacks,
+  platformTask = false,
+): T {
   let tracked: T;
   try {
     if (plain) defineProperty(value, 'constructor', OWN_UNDEFINED);
@@ -79,7 +88,9 @@ export function hold<T>(value: T, plain: boolean, owner?: SameRealmCallbacks): T
     return value;
   }
   const settled = holdHostIo(owner);
+  const donePlatform = platformTask && !owner ? trackPlatformTask(true) : undefined;
   const release = (): void => {
+    donePlatform?.();
     cpuResumes();
     settled();
   };
@@ -143,6 +154,7 @@ export function holdMethod(
   counts: (self: unknown, args: unknown[]) => boolean,
   plain = false,
   ended = (): boolean => false,
+  platformTask = false,
 ): void {
   wrapMethod(owner, name, (original, self, args) => {
     // Before the call: inside it guest code can run (a compile's `options.builtins` getter)
@@ -150,7 +162,7 @@ export function holdMethod(
     const held = counts(self, args);
     const result = reflectApply(original, self, args);
     if (held && ended()) return settledInCall(result as Promise<unknown>);
-    return held ? hold(result, plain) : result;
+    return held ? hold(result, plain, undefined, platformTask) : result;
   });
 }
 
@@ -210,10 +222,18 @@ export function maskContextText(original: (text: string) => string): void {
 export function installWebAssemblyHold(
   target: WebAssemblyHoldTarget,
   ended = (): boolean => false,
+  platformTask = false,
 ): void {
   installToStringMask(target);
   const wasm = target.WebAssembly;
   if (wasm === undefined) return;
-  holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(arg(args, 0)), true, ended);
-  holdMethod(wasm, 'instantiate', instantiatesOnHost, true, ended);
+  holdMethod(
+    wasm,
+    'compile',
+    (_self, args) => compilesOnHost(arg(args, 0)),
+    true,
+    ended,
+    platformTask,
+  );
+  holdMethod(wasm, 'instantiate', instantiatesOnHost, true, ended, platformTask);
 }

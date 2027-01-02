@@ -24,17 +24,38 @@ import {
   terminateFatal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
-import { DrainedLoop } from './drained-loop.ts';
+import {
+  type DrainOptions,
+  type DrainWakeState,
+  DrainedLoop,
+  type HostTimers,
+  captureHostTimers,
+  createDrainController,
+  resolveHostTimers,
+  runBeforeExitTurn,
+  scheduleWakeCheck,
+  trackPlatformTaskIn,
+  wakeDrainsImmediate,
+} from './drained-loop.ts';
 import { callNoting } from './throw-place.ts';
+
+export type { DrainOptions };
 
 /** The machine's: a program may put a clock of its own over `performance`'s later. */
 const hostNow = performance.now.bind(performance);
+const moduleHostTimers = captureHostTimers();
+const numberIsFinitePrimordial = Number.isFinite;
+const objectHasOwnPrimordial = Object.hasOwn;
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const reflectApplyPrimordial = Reflect.apply;
 
-interface KeepaliveState {
+function ownOpt<K extends keyof DrainOptions>(opts: DrainOptions, key: K): DrainOptions[K] {
+  return objectHasOwnPrimordial(opts, key) ? opts[key] : undefined;
+}
+
+interface KeepaliveState extends DrainWakeState {
   refCount: number;
   /** Times it came down to 0: no hold taken before that stands now. */
   emptied: number;
@@ -51,6 +72,7 @@ interface KeepaliveState {
   /** `unhandledrejection` events seen: a handler may leave another (`exitNodeProcessAfterJobs`). */
   rejectionEvents: number;
   readonly hostSetTimeout: typeof globalThis.setTimeout;
+  readonly hostTimers?: HostTimers;
 }
 
 export interface NodeEvalDrainLifecycle {
@@ -105,7 +127,12 @@ function createKeepaliveState(): KeepaliveState {
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
         // wrapper. Store the first bundle's capture on the realm so later
         // node-entry chunks share both the counter and the original timer.
-        hostSetTimeout: globalThis.setTimeout.bind(globalThis),
+        hostSetTimeout: moduleHostTimers.setTimeout,
+        hostTimers: moduleHostTimers,
+        drains: undefined,
+        wakeCheckQueued: false,
+        platformWaits: 0,
+        platformFast: 0,
       } satisfies KeepaliveState,
       configurable: false,
       enumerable: false,
@@ -131,6 +158,8 @@ export function ref(kind?: string): void {
   const state = keepaliveState();
   state.refCount += 1;
   if (kind !== undefined) name(kind, 1);
+  if (state.refCount === 1 && state.loop?.hasUnread === true)
+    scheduleWakeCheck(state, enqueueMicrotask);
 }
 
 /** One more, or less, of `kind`, which something else holds the loop for. */
@@ -143,9 +172,19 @@ export function name(kind: string, by: 1 | -1): void {
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
 export function unref(kind?: string): void {
   const state = keepaliveState();
-  if (state.refCount > 0 && --state.refCount === 0) state.emptied += 1;
+  if (state.refCount > 0 && --state.refCount === 0) {
+    state.emptied += 1;
+    scheduleWakeCheck(state, enqueueMicrotask);
+  }
   if (kind !== undefined) name(kind, -1);
 }
+
+/** Track a pending V8 platform task (async Wasm / `Atomics.waitAsync`) so parked drains wake it. */
+export const trackPlatformTask = (fast = false): (() => void) =>
+  trackPlatformTaskIn(keepaliveState(), fast);
+
+/** Wake any parked drain for one host turn (e.g. after a `FinalizationRegistry` callback). */
+export const wakeDrain = (): void => wakeDrainsImmediate(keepaliveState());
 
 /** Active handles by kind. */
 export const loopHolds = (): Readonly<Record<string, number>> => keepaliveState().holds;
@@ -154,11 +193,18 @@ export const loopHolds = (): Readonly<Record<string, number>> => keepaliveState(
 export function holdForHop(): () => void {
   const state = keepaliveState();
   state.tickHops++;
+  let live = true;
   return () => {
+    if (!live) return;
+    live = false;
     if (--state.tickHops > 0) return;
     const done = state.onHopsDone;
     state.onHopsDone = [];
-    for (const run of done) run();
+    try {
+      for (let i = 0; i < done.length; i++) done[i]!();
+    } finally {
+      scheduleWakeCheck(state, enqueueMicrotask);
+    }
   };
 }
 
@@ -179,7 +225,10 @@ export function recordRejection(
 ): void {
   if (beginNodeEvalUnhandled(reason, origin)) return;
   const state = keepaliveState();
-  if (currentRejection(state) === null) state.rejection = { reason, origin };
+  if (currentRejection(state) === null) {
+    state.rejection = { reason, origin };
+    wakeDrainsImmediate(state);
+  }
 }
 
 /** A serialized invocation reports this failure once; live handles and eval lifecycle remain. */
@@ -281,6 +330,8 @@ export function beginNodeEvalExplicitExit(
   direct = false,
 ): boolean {
   const state = keepaliveState();
+  // Every NodeProcess termination enters requestExit -> here before setting #terminal.
+  wakeDrainsImmediate(state);
   const record = state.nodeEvalLifecycle;
   if (record === null) return false;
   if (record.terminalClaimed) return true;
@@ -389,6 +440,7 @@ export function beginNodeEvalUnhandled(reason: unknown, origin: NodeEvalUnhandle
   const pending = { kind: 'unhandled', reason, origin } satisfies NodeEvalPendingTerminal;
   record.pendingTerminal = pending;
   state.rejection = { reason, origin };
+  wakeDrainsImmediate(state);
   if (state.nodeEvalDrainOwner !== null) return true;
   completeNodeEvalTerminalWithoutDrain(state, record, pending);
   return true;
@@ -397,12 +449,12 @@ export function beginNodeEvalUnhandled(reason: unknown, origin: NodeEvalUnhandle
 /** Test-only: reset module state between cases. */
 export function resetKeepalive(): void {
   const state = keepaliveState();
-  state.refCount = 0;
+  state.refCount = state.tickHops = state.platformWaits = state.platformFast = 0;
   state.holds = {};
-  state.rejection = null;
-  state.nodeEvalLifecycle = null;
-  state.nodeEvalDrainOwner = null;
+  state.onHopsDone = [];
+  state.rejection = state.nodeEvalLifecycle = state.nodeEvalDrainOwner = null;
   state.nodeEvalDirectTerminalPending = false;
+  wakeDrainsImmediate(state);
 }
 
 /**
@@ -414,65 +466,11 @@ export function releaseNodeEvalDrainOwnership(): void {
   const state = keepaliveState();
   if (state.nodeEvalDrainOwner === null) return;
   state.nodeEvalDrainOwner = null;
+  wakeDrainsImmediate(state);
   const record = state.nodeEvalLifecycle;
   if (record?.pendingTerminal !== null && record?.pendingTerminal !== undefined) {
     completeNodeEvalTerminalWithoutDrain(state, record, record.pendingTerminal);
   }
-}
-
-export interface DrainOptions {
-  /**
-   * Rejects a loop held this long without a moment it was held by nothing: a hang or a leaked
-   * handle, not a program whose awaits follow each other. Absent: none, as in Node.
-   */
-  capMs?: number;
-  /** Additional caller-owned handles (e.g. listening ports) that keep this realm alive. */
-  hasRef?: () => boolean;
-  /** Schedule a check on the MACROTASK queue (seam for tests; defaults to setTimeout 0). */
-  scheduleMacrotask?: (cb: () => void) => void;
-  /** Monotonic clock (seam for tests; defaults to the machine's). */
-  now?: () => number;
-  /** The program's entry still evaluates: the cap counts from its end (`drainProgramEntry`). */
-  entryPending?: () => boolean;
-  /** The caller stopped waiting (a resident listens): resolve, whatever the loop still holds. */
-  released?: () => boolean;
-  /** The launcher drains the same loop after this: that one emits `'beforeExit'`. */
-  followed?: true;
-}
-
-/** Microtask turns a `'beforeExit'` listener's promises and ticks get to start work in. */
-const BEFORE_EXIT_TURNS = 64;
-
-/**
- * `'beforeExit'` on a drained loop; false = nothing heard it, so the process ends. `alive` is called
- * if the loop is `held` once the listeners and their microtasks ran, as Node's `uv_loop_alive`: the
- * event is due again when that is done.
- */
-function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
-  const heard = runTurn(() => {
-    try {
-      return emitProcessBeforeExit();
-    } catch (error) {
-      enqueueMicrotask(() => {
-        throw error;
-      });
-      alive(); // Node's handled uncaught error holds the loop for one turn
-      return undefined;
-    }
-  });
-  if (heard !== true) return heard === undefined;
-  let turns = BEFORE_EXIT_TURNS;
-  const sample = (): void => {
-    if (turns-- > 0) enqueueMicrotask(sample);
-    else if (keepaliveState().tickHops > 0) {
-      keepaliveState().onHopsDone.push(() => {
-        turns = BEFORE_EXIT_TURNS;
-        sample();
-      });
-    } else if (held()) alive();
-  };
-  sample();
-  return true;
 }
 
 /**
@@ -485,6 +483,10 @@ function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
  * class detached promise reach `run()` before the realm is reaped.
  */
 export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
+  return awaitDrainCore(opts);
+}
+
+function awaitDrainCore(opts: DrainOptions, onEntry?: (cb: () => void) => void): Promise<void> {
   const initialState = keepaliveState();
   if (initialState.nodeEvalDirectTerminalPending) {
     // A direct terminal already owns print + diagnostic/control. Resolving or
@@ -492,21 +494,84 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     return new PromiseConstructorPrimordial<void>(() => {});
   }
   const nodeEvalDrainLease = initialState.nodeEvalLifecycle === null ? null : {};
-  if (nodeEvalDrainLease !== null) initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
-  const { capMs } = opts;
+  if (nodeEvalDrainLease !== null) {
+    initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
+    wakeDrainsImmediate(initialState);
+  }
+  const capMs = ownOpt(opts, 'capMs');
+  const hasRef = ownOpt(opts, 'hasRef');
+  const scheduleMacrotask = ownOpt(opts, 'scheduleMacrotask');
+  const nowOpt = ownOpt(opts, 'now');
+  const entryPending = ownOpt(opts, 'entryPending');
+  const released = ownOpt(opts, 'released');
+  const followed = ownOpt(opts, 'followed');
+  const finiteCap = capMs !== undefined && numberIsFinitePrimordial(capMs);
   const schedule =
-    opts.scheduleMacrotask ??
-    ((cb: () => void) => {
-      keepaliveState().hostSetTimeout(cb, 0);
-    });
-  const now = opts.now ?? hostNow;
-  let start = now();
+    scheduleMacrotask ?? ((cb: () => void) => keepaliveState().hostSetTimeout(cb, 0));
+  const now = nowOpt ?? hostNow;
+  const canPark =
+    scheduleMacrotask === undefined &&
+    nowOpt === undefined &&
+    released === undefined &&
+    (!finiteCap || entryPending === undefined || onEntry !== undefined);
+  let start = finiteCap ? now() : 0;
   let { emptied } = initialState;
-  let entryOpen = opts.entryPending !== undefined;
+  let entryOpen = entryPending !== undefined;
   return new PromiseConstructorPrimordial<void>((resolve, reject) => {
     let terminal = false;
     let idleConfirmed = false;
     let beforeExitDue = true;
+    const held = (): boolean => keepaliveState().refCount > 0 || hasRef?.() === true;
+    const loop = new DrainedLoop(initialState, held, schedule);
+    const ctrl = createDrainController(
+      initialState,
+      canPark,
+      resolveHostTimers(initialState, moduleHostTimers),
+      scheduleMacrotask,
+      () => tick(),
+      () => {
+        try {
+          const state = keepaliveState();
+          if (finiteCap && state.emptied !== emptied) {
+            emptied = state.emptied;
+            start = now();
+          }
+          if (ctrl.isScheduled()) return;
+          const isHeld = held();
+          if (
+            (state.refCount === 0 && state.tickHops === 0) ||
+            (isHeld && loop.hasUnread) ||
+            currentRejection(state) !== null ||
+            readNodeProcessTerminal() !== null ||
+            (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease)
+          ) {
+            ctrl.wake();
+          } else if (isHeld) {
+            beforeExitDue = true;
+          }
+        } catch {
+          ctrl.wake();
+        }
+      },
+      enqueueMicrotask,
+    );
+    const abort = (error: unknown): void => {
+      if (terminal) return;
+      terminal = true;
+      ctrl.cleanup();
+      const state = keepaliveState();
+      if (state.nodeEvalDrainOwner === nodeEvalDrainLease) state.nodeEvalDrainOwner = null;
+      loop.end();
+      reject(error);
+    };
+    if (canPark && finiteCap && onEntry !== undefined) {
+      onEntry(() => {
+        if (terminal) return;
+        entryOpen = false;
+        start = now();
+        if (!ctrl.isScheduled() && !ctrl.isCapArmed()) ctrl.park(capMs);
+      });
+    }
     const finish = (
       outcome:
         | { readonly kind: 'resolved' }
@@ -518,6 +583,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
     ): void => {
       if (terminal) return;
       terminal = true;
+      ctrl.cleanup();
       const state = keepaliveState();
       if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
         loop.release();
@@ -559,80 +625,99 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         reject,
       ]);
     };
-    const held = (): boolean => keepaliveState().refCount > 0 || opts.hasRef?.() === true;
-    const loop = new DrainedLoop(initialState, held, schedule);
     const tick = (): void => {
-      const state = keepaliveState();
-      const taken = nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease;
-      if (taken || opts.released?.()) {
-        terminal = true;
-        loop.release();
-        resolve();
-        return;
-      }
-      const rejection = currentRejection(state);
-      if (rejection !== null) {
-        finish({ kind: 'rejected', reason: rejection.reason, origin: rejection.origin });
-        return;
-      }
-      // ADR-0445: the process's first terminal ends its loop in-realm, as the
-      // control port ends a kernel child; no later task runs as that process.
-      const exited = readNodeProcessTerminal();
-      if (exited !== null) {
-        finish({ kind: 'rejected', reason: exited, origin: 'explicit-exit' });
-        return;
-      }
-      if (state.tickHops === 0 && !held()) {
-        // ADR-0445 rule 7: Chromium queues `unhandledrejection` as its own task,
-        // possibly behind this sample — settle only when the next host task
-        // still sees zero refs and no rejection.
-        if (idleConfirmed) {
-          idleConfirmed = false;
-          if (beforeExitDue && !opts.followed) {
-            beforeExitDue = false;
-            const alive = (): void => {
-              beforeExitDue = true;
-              // Ahead of the work the listener started, which may end before the next tick sees it.
-              loop.goOn(enqueueMicrotask);
-            };
-            if (beforeExitTurn(held, alive)) {
-              schedule(tick);
-              return;
-            }
-          }
-          finish({ kind: 'resolved' });
+      try {
+        const state = keepaliveState();
+        const taken =
+          nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease;
+        if (taken || released?.()) {
+          terminal = true;
+          ctrl.cleanup();
+          loop.release();
+          resolve();
           return;
         }
-        idleConfirmed = true;
-        schedule(tick);
-        return;
-      }
-      idleConfirmed = false;
-      if (held()) {
-        beforeExitDue = true;
-        loop.goOn();
-      }
-      if (state.emptied !== emptied || entryOpen) {
-        emptied = state.emptied;
-        start = now();
-        // An entry ends between two ticks, a synchronous one before the first: the next counts from there.
-        entryOpen = opts.entryPending?.() === true;
-      }
-      if (capMs !== undefined && now() - start > capMs) {
-        if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
-          state.nodeEvalDrainOwner = null;
+        const rejection = currentRejection(state);
+        if (rejection !== null) {
+          finish({ kind: 'rejected', reason: rejection.reason, origin: rejection.origin });
+          return;
         }
-        loop.end();
-        reject(
-          new Error(
-            `child realm exceeded keepalive drain cap (${capMs}ms) — suspected hang or leaked handle (${state.refCount} active ref(s))`,
-          ),
-        );
-        return;
+        // ADR-0445: the process's first terminal ends its loop in-realm, as the
+        // control port ends a kernel child; no later task runs as that process.
+        const exited = readNodeProcessTerminal();
+        if (exited !== null) {
+          finish({ kind: 'rejected', reason: exited, origin: 'explicit-exit' });
+          return;
+        }
+        if (state.tickHops === 0 && !held()) {
+          // ADR-0445 rule 7: Chromium queues `unhandledrejection` as its own task,
+          // possibly behind this sample — settle only when the next host task
+          // still sees zero refs and no rejection.
+          if (idleConfirmed) {
+            idleConfirmed = false;
+            if (beforeExitDue && !followed) {
+              beforeExitDue = false;
+              const alive = (): void => {
+                beforeExitDue = true;
+                // Ahead of the work the listener started, which may end before the next tick sees it.
+                loop.goOn(enqueueMicrotask);
+              };
+              if (
+                runBeforeExitTurn(
+                  state,
+                  runTurn,
+                  emitProcessBeforeExit,
+                  enqueueMicrotask,
+                  held,
+                  alive,
+                )
+              ) {
+                ctrl.scheduleTick();
+                return;
+              }
+            }
+            finish({ kind: 'resolved' });
+            return;
+          }
+          idleConfirmed = true;
+          ctrl.scheduleTick();
+          return;
+        }
+        idleConfirmed = false;
+        if (held()) {
+          beforeExitDue = true;
+          loop.goOn();
+        }
+        if (finiteCap) {
+          if (state.emptied !== emptied || entryOpen) {
+            emptied = state.emptied;
+            start = now();
+            // An entry ends between two ticks, a synchronous one before the first: the next counts from there.
+            entryOpen = entryPending?.() === true;
+          }
+          const elapsed = now() - start;
+          if (elapsed > capMs) {
+            abort(
+              new Error(
+                `child realm exceeded keepalive drain cap (${capMs}ms) — suspected hang or leaked handle (${state.refCount} active ref(s))`,
+              ),
+            );
+            return;
+          }
+          if (canPark && !ctrl.wokenInTick() && (state.refCount > 0 || state.tickHops > 0)) {
+            ctrl.park(entryOpen ? undefined : capMs - elapsed);
+            return;
+          }
+        } else if (canPark && !ctrl.wokenInTick() && (state.refCount > 0 || state.tickHops > 0)) {
+          ctrl.park();
+          return;
+        }
+        ctrl.scheduleTick();
+      } catch (error) {
+        abort(error);
       }
-      schedule(tick);
     };
-    schedule(tick);
+    ctrl.scheduleTick();
   });
 }
 
@@ -644,18 +729,23 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
  */
 export function drainProgramEntry(entry: Promise<void>, opts: DrainOptions = {}): Promise<void> {
   let pending = true;
+  let onEntryDone: (() => void) | undefined;
+  const finishEntry = (): void => {
+    pending = false;
+    onEntryDone?.();
+  };
   return new PromiseConstructorPrimordial<void>((resolve, reject) => {
     // Guest code ran inside `entry`'s launch: no lookup on a promise it can reach.
     void reflectApplyPrimordial(promiseThenPrimordial, entry, [
-      () => {
-        pending = false;
-      },
+      finishEntry,
       (error: unknown) => {
-        pending = false;
+        finishEntry();
         reject(error);
       },
     ]);
-    const drained = awaitDrain({ ...opts, entryPending: () => pending });
+    const drained = awaitDrainCore({ ...opts, entryPending: () => pending }, (cb) => {
+      onEntryDone = cb;
+    });
     void reflectApplyPrimordial(promiseThenPrimordial, drained, [resolve, reject]);
   });
 }
