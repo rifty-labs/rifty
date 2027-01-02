@@ -1,0 +1,1 @@
+- `sass-embedded-policy.json`: the row for `sass-embedded` under an `npm:` alias names the refusal `NotImplementedError('npm-client.twin-name-taken')` in place of the raw `TypeError` text.
