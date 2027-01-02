@@ -1,8 +1,8 @@
 /**
- * Reference rows of real bash/coreutils/grep/findutils/git, recorded with their versions
+ * Reference rows of real bash/dash/coreutils/grep/findutils/git, recorded with their versions
  * (`fixtures/<name>/linux.json`): the version the project names (bash 5.3.9, ADR-0093; git 2.53,
  * compat/git.md), else CI's (ubuntu-24.04 runner image 20261129.29: coreutils 9.4, findutils 4.9.0,
- * grep 3.11). A row runs live where every tool it names prints the recorded version, and then
+ * grep 3.11, dash 0.5.12). A row runs live where every tool it names prints the recorded version, and then
  * must equal the recording (a stale one reds); elsewhere the recording (CI: bash 5.2.21; Ubuntu
  * 26.04: coreutils 9.7 / uutils 0.10 — traps shell-oracle-local-reds).
  *
@@ -42,6 +42,7 @@ const VERSIONS: Readonly<Record<string, string>> = {
   git: 'git version 2.53.0',
   find: 'find (GNU findutils) 4.9.0',
   grep: 'grep (GNU grep) 3.11',
+  sh: 'dash 0.5.12-6ubuntu5',
   which: 'debianutils 5.17build1',
   ...Object.fromEntries(COREUTILS.map((tool) => [tool, `${tool} (GNU coreutils) 9.4`])),
 };
@@ -50,11 +51,13 @@ const TOOLS = Object.keys(VERSIONS).filter((tool) => tool !== 'bash');
 const ENV = { PATH: '/usr/bin:/bin', LC_ALL: 'C' };
 const firstLine = (file: string, args: readonly string[]): string =>
   (spawnSync(file, args, { env: ENV, encoding: 'utf8' }).stdout ?? '').split('\n')[0] ?? '';
-/** `which` (debianutils) prints no version: its package's. */
-const version = (tool: string): string =>
-  tool === 'which'
-    ? `debianutils ${firstLine('dpkg-query', ['-W', '-f', '${Version}', 'debianutils'])}`
-    : firstLine(tool, ['--version']);
+/** `sh` (dash) and `which` (debianutils) print no version: their package's. */
+const PACKAGES: Readonly<Record<string, string>> = { sh: 'dash', which: 'debianutils' };
+const version = (tool: string): string => {
+  const pkg = PACKAGES[tool];
+  if (pkg === undefined) return firstLine(tool, ['--version']);
+  return `${pkg} ${firstLine('dpkg-query', ['-W', '-f', '${Version}', pkg])}`;
+};
 
 /** bash and every tool in a command position of the line (after `&&`, `|`, `;`, `(`, `env`, `A=1`). */
 const toolsOf = (command: string): readonly string[] => [

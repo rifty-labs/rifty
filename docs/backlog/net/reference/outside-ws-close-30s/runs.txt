@@ -1,0 +1,43 @@
+# probe.spec.ts, 2027-01-01, Node v24.16.0, main d6488c5f3f, Chromium 148, npm ws 8; two runs. C: the client, S: what the server read
+# run 1
+## Node, process 30.1 s
+C|1024K d5000 close 1000 after 5 s
+C|16384K d5000 close 1000 after 5 s
+C|1024K d35000 close 1006 after 30 s
+C|16384K d35000 close 1006 after 30 s
+exit 0
+S|1024K d5000 got 1048576 of 1048576, close 1000
+S|16384K d5000 got 16777216 of 16777216, close 1000
+S|1024K d35000 got 1048576 of 1048576, close 1000
+S|16384K d35000 got 0 of 16777216, close 1006
+## rifty, COI Workbench, process 30.5 s
+C|1024K d5000 close 1000 after 5 s
+C|16384K d5000 close 1000 after 5 s
+C|16384K d35000 close 1006 after 30 s
+C|1024K d35000 close 1006 after 30 s
+exit 0
+S|16384K d5000 got 16777216 of 16777216, close 1000
+S|16384K d35000 got 0 of 16777216, close 1006
+S|1024K d5000 got 1048576 of 1048576, close 1000
+S|1024K d35000 got 1048576 of 1048576, close 1000
+# run 2
+## Node, process 30.1 s
+C|1024K d5000 close 1000 after 5 s
+C|16384K d5000 close 1000 after 5 s
+C|1024K d35000 close 1006 after 30 s
+C|16384K d35000 close 1006 after 30 s
+exit 0
+S|1024K d5000 got 1048576 of 1048576, close 1000
+S|16384K d5000 got 16777216 of 16777216, close 1000
+S|1024K d35000 got 1048576 of 1048576, close 1000
+S|16384K d35000 got 0 of 16777216, close 1006
+## rifty, COI Workbench, process 30.7 s
+C|16384K d5000 close 1000 after 5 s
+C|1024K d5000 close 1000 after 5 s
+C|1024K d35000 close 1006 after 30 s
+C|16384K d35000 close 1006 after 30 s
+exit 0
+S|1024K d35000 got 1048576 of 1048576, close 1000
+S|16384K d5000 got 16777216 of 16777216, close 1000
+S|16384K d35000 got 0 of 16777216, close 1006
+S|1024K d5000 got 1048576 of 1048576, close 1000

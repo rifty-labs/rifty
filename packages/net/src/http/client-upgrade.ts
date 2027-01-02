@@ -22,6 +22,7 @@ import {
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { REALM, channelHeld, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import type { PortAnswer } from '../port-exchange.ts';
+import { outsideSockets } from '../port-registrations.ts';
 import { LoopHandle } from '../registry.ts';
 import { channelNameFor, portChannelNameFor } from '../ws/channel.ts';
 import { connResetException } from './client-connection.ts';
@@ -113,6 +114,7 @@ const bindings: UpgradeBindings = {
   holdRealm,
   onRealmDeath,
   LoopHandle,
+  outsideSockets,
   channelNameFor,
   portChannelNameFor,
   connResetException,
