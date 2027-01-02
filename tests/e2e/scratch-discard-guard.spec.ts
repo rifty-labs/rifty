@@ -213,6 +213,57 @@ test('a dirty scratch whose own starter changed since is never replaced by re-op
   });
 });
 
+test('a refused save keeps the dirty scratch and does not continue', async ({ page }) => {
+  test.setTimeout(300_000);
+  const marker = `refused-save-${Date.now()}`;
+  await openPresetForLane(page, 'cli-report');
+  await openShellTerminal(page);
+  await runTerminalLineSettled(page, `echo ${marker} > notes.txt`, OWNER_TIMEOUT);
+  await expect(page.locator('[data-action="open-launcher"][data-dirty="true"]')).toBeVisible();
+
+  // The owner refuses to save a scratch whose starter changed since.
+  await releaseChanges(page, 'cli-report', '# CLI report', '# CLI report, next release');
+  await page.goto('/?preset=node-worker');
+  await expect(dialog(page)).toContainText('Discard unsaved scratch?', { timeout: OWNER_TIMEOUT });
+  await dialog(page).getByRole('button', { name: 'Save scratch, then continue' }).click();
+  await dialog(page).getByRole('button', { name: 'Save project' }).click();
+  await expect(page.locator('.rf-toast[data-tone="error"]')).toContainText('Save failed', {
+    timeout: OWNER_TIMEOUT,
+  });
+  await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expectDirtyScratch(page, 'CLI report');
+  await expect(page.locator('.rf-pcard[data-project]')).toHaveCount(0);
+
+  await page.unroute('**/src/templates/cli-report.ts*');
+  await page.goto('/');
+  await openShellTerminal(page);
+  expect(await readActiveProjectText(page, 'notes.txt', OWNER_TIMEOUT)).toEqual({
+    exists: true,
+    text: marker,
+  });
+});
+
+test('after a failed reopen Save as project saves the scratch and says it does not open', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await failedReopen(page, `unbound-save-${Date.now()}`);
+  await showProjects(page);
+  await page.click('[data-action="save-scratch"]');
+  await dialog(page).locator('input.rf-dialog__input').fill('Solo');
+  await dialog(page).getByRole('button', { name: 'Save project' }).click();
+  await expect(
+    page.locator('.rf-toast', { hasText: 'Saved, but project open failed' }),
+  ).toBeVisible({ timeout: OWNER_TIMEOUT });
+  await expect(dialog(page)).toHaveCount(0);
+
+  await page.reload();
+  await waitForProjectIndex(page);
+  await showProjects(page);
+  await expect(page.locator('.rf-pcard', { hasText: 'Solo' })).toHaveCount(1);
+  await expect(scratchRow(page)).toHaveCount(0);
+});
+
 // The lock lane refuses a cold install, so a dropped `lock=` cannot pass here.
 test('a lock= link keeps its lock through Discard and through Save scratch, then continue', async ({
   page,
