@@ -181,6 +181,24 @@ describe('the starter commit leaves a repository with commits of the user as it 
     },
   );
 
+  // A broken ref or HEAD is git's refusal even beside the starter commit alone.
+  it.each([
+    ['branch ref garbage', 'refs/heads/main', 'garbage\n'],
+    ['HEAD garbage', 'HEAD', 'garbage\n'],
+  ] as const)(
+    'only the starter commit, %s: no commit, .git unchanged',
+    async (_state, path, text) => {
+      const { vfs, fsSync } = createMemoryFs();
+      const root = '/starter-broken';
+      await seed(vfs, root);
+      await ensureStarterInitialCommit(fsSync, root);
+      put(fsSync, `${root}/.git/${path}`, text);
+      const before = snapshot(fsSync, `${root}/.git`);
+      await expect(ensureStarterInitialCommit(fsSync, root)).resolves.toBeNull();
+      expect(snapshot(fsSync, `${root}/.git`)).toEqual(before);
+    },
+  );
+
   it('an open of a repository with history lists no object', async () => {
     const { fsSync, root } = await withHistory();
     const listed: string[] = [];
