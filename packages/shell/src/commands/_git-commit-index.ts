@@ -63,7 +63,12 @@ export function commitIndex(ctx: CommandContext, root: string) {
     },
     async staged(g: ReturnType<typeof makeGit>, amend: boolean) {
       const client = file
-        ? makeGit({ fs: gitFs({ ...ctx, env: { ...ctx.env, GIT_INDEX_FILE: file } }), dir: root })
+        ? makeGit({
+            fs: gitFs({ ...ctx, env: { ...ctx.env, GIT_INDEX_FILE: file } }),
+            dir: root,
+            home: ctx.env.HOME,
+            pwd: ctx.env.PWD,
+          })
         : g;
       return client.nextCommit({ take: [], only: false, amend });
     },

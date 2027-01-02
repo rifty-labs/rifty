@@ -106,16 +106,15 @@ export function insideOf(dir: string, cwd: string | undefined): string | undefin
   return cwd?.startsWith(root) ? cwd.slice(root.length) : undefined;
 }
 
-/** `submodule.recurse`; a file `[include]` names may set it, and is not read. */
+/** `submodule.recurse`. */
 async function recursesInto(fs: GitFs, dir: string): Promise<boolean> {
   const last = configEntries(await configText(fs, dir))
-    .filter(({ section, subsection, name }) =>
-      section === 'submodule'
-        ? subsection === undefined && name === 'recurse'
-        : /^include(if)?$/.test(section) && name === 'path',
+    .filter(
+      ({ section, subsection, name }) =>
+        section === 'submodule' && subsection === undefined && name === 'recurse',
     )
     .at(-1);
-  if (last?.section !== 'submodule') return last !== undefined;
+  if (last === undefined) return false;
   return !/^(|false|no|off|[+-]?(0x)?0+[kmg]?)$/i.test(last.value ?? 'true');
 }
 

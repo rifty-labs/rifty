@@ -134,6 +134,7 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
       stat: (p) => inner.stat(p),
       lstat: (p) => (latchLstat ? checkedRead(() => inner.lstat(p)) : inner.lstat(p)),
       readlink: (p) => inner.readlink(p),
+      realpath: inner.realpath && ((p) => checkedRead(() => inner.realpath!(p))),
       async symlink(target, p) {
         assertNoLatchedFailure();
         await inner.symlink(target, p);
