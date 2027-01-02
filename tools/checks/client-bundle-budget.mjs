@@ -104,7 +104,13 @@ export const CLIENT_BUNDLE_BUDGETS = {
   // 2026-12-27, gzip 10_000 → 9_300 (the manager's decision): the Worker owner of a preview port is gone
   // (ADR-0123 note). Packed 21716/8433 (probe 52130044347). Room for the preview's HTTP `Origin`, cookies and
   // page script: about 600 gzip by estimate. min stays: ×1.5 of the recorded evidence is 26009.
-  sw: { min: 27_000, gzip: 9_300 },
+  // 2027-01-02, gzip 9_300 → 10_000 (the coordinator's decision for C72, S2): a preview page's requests to a loopback
+  // port of its project go to the project. Packed 24664/9395 at #2390's head, main 3bf532dad0 23948/9156 (local packed
+  // runs), +716/+239: the route and its check of the port +354/+111 (the head without the four below), each other one
+  // the head without it: the page's referrer on a site with TLS +185/+58, the address after a redirect +137/+57,
+  // `Host` as the page wrote it +25/+14, a `blob:` Worker's requests +15/+2. Rule: measured gzip + 500, rounded up to
+  // 1000. min stays: 27000 is 2336 above the measure.
+  sw: { min: 27_000, gzip: 10_000 },
   generic: { min: 1_628_000, gzip: 511_000 },
   toolchain: { min: 720_000, gzip: 226_000 },
 };
