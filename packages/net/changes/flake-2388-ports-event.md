@@ -1,0 +1,1 @@
+- A cross-realm server's wait for its client's `received` ack ends with the program: a no-COI program that calls `process.exit()` once its reply is out (`res.end(x, () => process.exit())`) is no longer taken for one with a request still open, which replaced its Worker and told the page an extra `exit reset` (#2388).

@@ -285,12 +285,18 @@ class RealmExchange {
 
   /**
    * Waits until the client acknowledges receipt of the answer, the exchange ends (`reset` / peer
-   * death), or `DELIVERY_TIMEOUT_MS` elapses on a dropped frame.
+   * death), or `DELIVERY_TIMEOUT_MS` elapses on a dropped frame. The program's end is over it too, and
+   * takes that timer along: `release` runs in the same turn, none of its code waits for the ack (#2388).
    */
-  delivered(): Promise<void> {
-    if (this.#peerReceived || this.#over.signal.aborted) return Promise.resolve();
+  delivered(release: () => void): Promise<void> {
+    if (this.#peerReceived || this.#over.signal.aborted) {
+      release();
+      return Promise.resolve();
+    }
     return new Promise<void>((resolve) => {
       const done = (): void => {
+        release();
+        forget();
         clearTimeout(timer);
         this.#over.signal.removeEventListener('abort', done);
         this.#delivered = undefined;
@@ -298,6 +304,7 @@ class RealmExchange {
       };
       const timer = setTimeout(done, DELIVERY_TIMEOUT_MS);
       (timer as SocketTimer).unref?.();
+      const forget = registerSocketEnd(done);
       this.#delivered = done;
       this.#over.signal.addEventListener('abort', done, { once: true });
     });
@@ -629,7 +636,7 @@ async function answer(
     head(answer, answer.body !== null);
     unanswered.delete(frame.requestId);
     await exchange.send(answer.body);
-    await exchange.delivered();
+    await exchange.delivered(deliver);
   } catch (err) {
     exchange.reset(err);
   } finally {
