@@ -120,3 +120,84 @@ test("a same-realm child's output read through 'pipe' reaches its parent as Node
   expect(Object.keys(node)).toHaveLength(ENDS.length + 4 + 3 + 12 + 2 + 4 + 1 + 3);
   expect(rifty).toEqual(node);
 });
+
+// Known divergences, each with Node's answer beside rifty's: none is «right as it is».
+// A row red on rifty's side: it became Node's → move it to PROGRAMS, drop it from compat `process.md`;
+// it became a third answer → a regression. `main` gave none of these outputs (B44). Red on Node's side: the row's premise is gone, measure again.
+const DIVERGE: Record<string, { node: string | RegExp; rifty: string }> = {
+  // B45: the signal. Its output arrives.
+  'process.abort': {
+    node: '[null,"SIGABRT","pre","perr"]',
+    rifty: '[1,null,"pre","perr"]',
+  },
+  // The report arrives, in rifty's words (Node: `Error: Cannot find module '<path>'`).
+  'absent file': { node: '[1,"","Cannot find module"]', rifty: '[1,"","VfsError: ENOENT"]' },
+  // Written before `exit()`: Node drops what its pipe has not taken, a length that varies; rifty gives all.
+  'exit after 4 MiB': { node: '[0,"in order","cut"]', rifty: '[0,"in order","whole"]' },
+  // Short ones: only «a prefix, in order» is Node's. Cut in 299 of 300 runs here, in 39 of 100 beside another child.
+  'exit after 3000 writes': {
+    node: /^\[0,"in order","(?:cut|whole)"\]$/u,
+    rifty: '[0,"in order","whole"]',
+  },
+  // So what Node cut below the default `maxBuffer` is over it here, as `over-max-no-exit` is in both.
+  'execFile, exit after 4 MiB': {
+    node: '[null,"in order","cut"]',
+    rifty: '["ERR_CHILD_PROCESS_STDIO_MAXBUFFER","in order","cut"]',
+  },
+};
+const DIVERGING = {
+  aborts: `console.log('pre'); console.error('perr'); process.abort();`,
+  large: "process.stdout.write('x'.repeat(4 * 1024 * 1024)); process.exit(0);",
+  small: "for (let i = 0; i < 3000; i++) process.stdout.write(i + '\\n'); process.exit(0);",
+};
+const DIVERGE_PARENT = `
+const cp = require('child_process');
+const line = (s) => s.split('\\n').filter((l) => l === 'pre' || l === 'perr').join('|');
+const ended = (c) => new Promise((done) => {
+  let out = '', err = ''; const errors = [];
+  c.stdout.on('data', (d) => { out += d; });
+  c.stderr.on('data', (d) => { err += d; });
+  c.on('error', (e) => errors.push(e.name + ' ' + e.code));
+  c.on('close', (code, signal) => done([code, signal, line(out), line(err), ...errors]));
+});
+const LARGE = 'x'.repeat(4 * 1024 * 1024), SMALL = Array.from({ length: 3000 }, (_, i) => i + '\\n').join('');
+const part = (got, whole) => [whole.startsWith(got) && got !== '' ? 'in order' : 'broken', got.length === whole.length ? 'whole' : 'cut'];
+const exits = (name, whole) => () => new Promise((done) => {
+  const c = cp.spawn('node', [name + '.js']);
+  let out = '';
+  c.stdout.on('data', (d) => { out += d; });
+  c.on('close', (code) => done([code, ...part(out, whole)]));
+});
+const rows = {
+  'process.abort': () => ended(cp.spawn('node', ['aborts.js'])),
+  'absent file': () => new Promise((done) => {
+    cp.execFile('node', ['absent.js'], (e, out, err) =>
+      done([e.code, out, /Cannot find module|VfsError: ENOENT/.exec(err)?.[0]]));
+  }),
+  'exit after 4 MiB': exits('large', LARGE),
+  'exit after 3000 writes': exits('small', SMALL),
+  'execFile, exit after 4 MiB': () => new Promise((done) => {
+    cp.execFile('node', ['large.js'], (e, out) => done([e && e.code, ...part(out, LARGE)]));
+  }),
+};
+(async () => {
+  for (const [row, run] of Object.entries(rows)) console.log('ROW ' + JSON.stringify([row, JSON.stringify(await run())]));
+  console.log('END');
+})();
+`;
+
+test('where the end of a same-realm child is known not to be as Node gives it', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const { node, rifty } = await bothSides(page, DIVERGING, DIVERGE_PARENT);
+  const side = (name: 'node' | 'rifty') =>
+    Object.fromEntries(
+      Object.entries(DIVERGE).map(([row, { [name]: answer }]) => [
+        row,
+        typeof answer === 'string' ? answer : expect.stringMatching(answer),
+      ]),
+    );
+  expect(node).toEqual(side('node'));
+  expect(rifty).toEqual(side('rifty'));
+});
