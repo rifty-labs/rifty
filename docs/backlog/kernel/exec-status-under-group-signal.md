@@ -31,8 +31,8 @@ left `env` as it is.
 
 PR #2247 (closed, not merged; branch `t3/fix-b43-signal-tree-replaced-by`) told the parent the program's status, and was stopped
 after four review rounds. `git` and `xargs` run inside a living shell are no processes here: a signal to the group does not end them,
-as it ends the real ones (since #2304 it ends a `git` that waits for a hook in the terminal's line, a `sh -c` of that line too; not under
-a `sh` that is a process of its own, as below). On `main` the wrong answer, «the child died of the signal», is what stops them. Once the child
+as it ends the real ones (in the terminal's line, a `sh -c` of that line too, it ends `xargs` and, since #2304, a `git` that waits for a
+hook; not under a `sh` that is a process of its own, as below). On `main` the wrong answer, «the child died of the signal», is what stops them. Once the child
 tells its true status, they go on. With a `#!/bin/sh` hook:
 
 ```
