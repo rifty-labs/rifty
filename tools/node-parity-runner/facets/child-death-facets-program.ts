@@ -4,7 +4,7 @@
  * judged: the return, the callback, `'error'`, and `'disconnect'`/`'exit'`/`'close'` around the act.
  * Declared cells: `child-death-facets-declared.ts`. Every kid ends by its own timer (4 s): Node
  * leaves no orphan. A signal other than 0 goes only to this program's own child whose `'exit'` has not
- * come, and to none from inside a sibling's `'exit'`: Node has reaped the other dead by then (`sig`).
+ * come, and to none from inside a sibling's `'exit'` (`sig`).
  */
 export const FILES = {
   'project/kid.js': `process.stdout.write('up'); if (process.send) process.on('message', () => {}); setTimeout(() => process.exit(0), 4000);`,
