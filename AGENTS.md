@@ -37,6 +37,10 @@ Never trade real behavior for speed of delivery; never propose a shortcut, mock,
 - `docs/process/rules/temp-files.md` — `TMPDIR` of a worktree: disposable, deleted when its thread settles; where evidence goes instead
 - `docs/public/` — compat matrix, publishing, hosting
 
+## Local feedback
+- From the installed repo root, start focused checks directly: `node_modules/.bin/biome check <paths>`, `node_modules/.bin/vitest run <file.test.ts>`. Keep package scripts for lanes with their own setup and flags. The push gate stays whole.
+- For a long command, keep its job handle and await completion with the runner. Read the exit status and output once. For a pending PR in T3 use `watch_pull_request` (merge-queue rules). Fixed sleeps before reading logs delay a finished job and can miss a failure.
+
 ## Confirm-first
 Only publish, spend, delete user data. Everything else: decide and continue.
 
