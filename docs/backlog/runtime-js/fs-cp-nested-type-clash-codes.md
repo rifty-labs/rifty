@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "`fs.cp*` answers another code than Node when a directory meets a non-directory inside the tree it copies"
 created: 2027-01-02
-why: "at the top of a copy every clash answers as Node; one level down, 82 of 144 cells do not: `cpSync` with a `filter` says EEXIST where Node says ENOTDIR, `errorOnExist` without `force` names `t/sub` where Node names `t`, and two `cpSync` forms succeed where Node refuses or the other way round"
+why: "82 of 288 cells differ (at the top 0 of 144): `cpSync` with a `filter` says EEXIST where Node says ENOTDIR, `cp` and `promises.cp` say EISDIR where Node says ERR_FS_EISDIR (not `recursive`) and name `t/sub` where Node names `t` (`recursive` + `errorOnExist`), and two `cpSync` forms succeed where Node refuses or the other way round"
 sources: [docs/backlog/runtime-js/reference/fs-cp-directory-onto-non-directory/probe.mjs, docs/backlog/runtime-js/reference/fs-cp-directory-onto-non-directory/main.txt, docs/backlog/runtime-js/reference/fs-cp-directory-onto-non-directory/file-onto-empty-directory.mjs, docs/backlog/runtime-js/reference/fs-cp-directory-onto-non-directory/file-onto-empty-directory.txt, PR #2347]
 code: [packages/runtime-js/src/builtins/fs-cp/copy-paths.ts]
 ---

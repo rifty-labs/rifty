@@ -5,7 +5,7 @@ title: "The I5 audit counts a `ci:rerun` whose job was cancelled before a runner
 created: 2027-01-02
 why: "map M6 counts the journaled `ci:rerun` apart and never as a signal; a re-run job cancelled while queued has no runner, the model drops it from the test jobs, and the attempt reads as an unjournaled re-roll"
 epic: ci-throughput-5x
-sources: [docs/backlog/toolchain-build/reference/ci-rerun-cancelled-in-queue/probe.mjs, docs/backlog/toolchain-build/reference/ci-rerun-cancelled-in-queue/main.txt, docs/backlog/toolchain-build/reference/ci-rerun-cancelled-in-queue/real-queued-cancel.json, docs/backlog/epics/ci-throughput-5x/map.md, PR #2236]
+sources: [docs/backlog/toolchain-build/reference/ci-rerun-cancelled-in-queue/probe.mjs, docs/backlog/toolchain-build/reference/ci-rerun-cancelled-in-queue/main.txt, docs/backlog/epics/ci-throughput-5x/map.md, PR #2236]
 code: [tools/ci/src/audit.mjs, tools/ci/src/model.mjs]
 ---
 
@@ -24,17 +24,14 @@ attempt 2 cancelled on its runner (after 5 min): the re-run job test true, runne
 attempt 2 cancelled while queued (no runner): the re-run job test false, runner none | re-roll signals: run 1 attempt 2 | journaled: none
 ```
 
-The made job has the shape GitHub gives a job cancelled before a runner took it: `real-queued-cancel.json`
-(`gh api repos/rifty-labs/rifty/actions/jobs/164855994449`, read 2027-01-02: `runner_name` null, `started_at` set, 0
-steps). By the code: `model.mjs` sets `test` only for a job that `ran` (a runner and both times); `reRolls` takes the
+By the code: `model.mjs` sets `test` only for a job that `ran` (a runner and both times); `reRolls` takes the
 attempt as journaled only when exactly one test job re-ran and the marker names it — here none did.
 
 No CI run was started or cancelled for this.
 
 Dedup: map M6 (`ci:rerun` counted apart) and M7; `docs/process/traps.md` ci-cancelled-vs-timeout (how a cancel concludes; not the
 audit); `tools/ci/src/report.test.ts` row "a red stands until the same job is green in its run: a ci:rerun cancelled or
-still running answers nothing…" (#2236; its cancelled job has a runner). Nothing else in
-backlog names `ci:rerun` (searched: ci:rerun, re-roll, journaled).
+still running answers nothing…" (#2236; its cancelled job has a runner).
 
 ## Next
 

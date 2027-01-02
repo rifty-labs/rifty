@@ -1,7 +1,7 @@
 // node <this>, from the root of a checkout: the I5 audit (`reRolls` of tools/ci/src/audit.mjs over `loadModel` of
 // model.mjs) over three made histories of one PR run: attempt 1 with one red test job, a `ci:rerun` journal marker on
-// it, attempt 2 re-running only that job. GitHub is not asked; the job records are made here, in the shape its API
-// gives (a job cancelled before a runner took it: `runner_name` null, `started_at` set — `real-queued-cancel.json`).
+// it, attempt 2 re-running only that job. GitHub is not asked; the job records are made here; the one
+// cancelled while queued has `runner_name` null.
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 

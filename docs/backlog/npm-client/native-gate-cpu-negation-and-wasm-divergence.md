@@ -38,8 +38,8 @@ A `cpu` that is one string, not a list (2027-01-02, `main` 3b44a6bb6e; `referenc
 (current: {"os":"linux","cpu":"wasm32","libc":"glibc"})`, where `["x64"]` gives the `ENATIVEUNSUPPORTED` compat
 `incompatible-packages.md` names; optional: left out, `npm: skipped optional dependency p0@1.0.0 (os: undefined)`.
 npm 11.21.3 on x64 places both. `tools/registry/src/lock-tarballs.ts` `npmChecks` has its own `checkList` with
-`entry.startsWith` (the lock lane's start, not a user's path): by the code a non-string entry throws there; of the
-committed locks' 7723 `os`/`cpu`/`libc` fields none holds one (`locks.mjs`, `locks.txt`).
+`entry.startsWith` (the lock lane's start, not a user's path): by the code a non-string entry throws there.
+`locks.mjs` (`git ls-files '*lock.json'`): `195 files, 195 JSON, 7723 os/cpu/libc fields, 0 with a non-string`.
 
 Pre-existing defect: any `'!…'` element admits the whole array (even
 `["!wasm32"]` or `["x64", "!wasm32"]`), whereas `npm-install-checks` checks both
