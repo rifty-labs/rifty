@@ -333,10 +333,10 @@ describe.runIf(process.platform === 'linux')('which and command -v by the file m
     },
   );
 
-  // Declared (compat «Finding a command», `vfs/mode-enforcement`): a tree saved before ADR-0596 reads
-  // its files 0o644 (`mode: null`, vfs `opfs-replica-codec.test.ts` «opens a pre-change segment with
-  // the Linux defaults»); `which` does not find its launcher, the launcher still runs.
-  it('declared: a launcher of a tree saved without modes', async () => {
+  // A launcher without its bit: `which` finds nothing, as debianutils `which`; it still runs (only bash
+  // scripts need the bit here: compat «Running a file»). A replica saved before modes opens its `.bin`
+  // 0o755 (E60: tests/browser-unit/replica-pre-change-bin.spec.ts).
+  it('a launcher without its execute bit: which finds nothing, it runs', async () => {
     const tree: Files = {
       'node_modules/.bin/eslint': ['#!/usr/bin/env node\nconsole.log("lint")\n', 0o644],
     };
