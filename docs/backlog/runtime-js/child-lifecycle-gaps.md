@@ -280,7 +280,7 @@ A program from stdin or `-p` gets a message before it listens, then calls `proce
 ### B13(a): a child's death, and its table
 
 Acceptance: the facets table `tools/node-parity-runner/facets/` (347 cells, action × moment × scenario ×
-`spawn`/`fork`, kinds 4 and 5 as rows; CI matrix `parity-facets`; `pnpm test:parity '' tools/node-parity-runner/facets`).
+`spawn`/`fork`, kinds 4 and 5 as rows; not in CI since #2381 (Node raced itself on a runner); run by `pnpm test:parity '' tools/node-parity-runner/facets`).
 Four cells of kind 4 (`fork` after 2 or 4 `setImmediate`) are in no gate, `tools/node-parity-runner/facets-races/`:
 `main` raced itself in the two of one child (1 of 55 runs each), the two of a pair wait on the same timer
 (55 of 55 alike); once they give one answer they belong in the table.
