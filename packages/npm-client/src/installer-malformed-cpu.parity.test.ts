@@ -78,7 +78,7 @@ let projects = 0;
 /** A package with this `cpu`, under `place` of the root or (`deep`) of a package between; npm on the disk, rifty on a Memory VFS. */
 async function project(
   cpu: unknown,
-  place: 'dependencies' | 'optionalDependencies',
+  place: 'dependencies' | 'optionalDependencies' | 'peerDependencies',
   deep: boolean,
 ) {
   const id = projects++;
@@ -94,7 +94,8 @@ async function project(
   const paths = [`node_modules/${p}`, `node_modules/${direct}/node_modules/${p}`];
   return {
     async npm(command: 'install' | 'ci', lock?: string, ...flags: string[]): Promise<Outcome> {
-      const cwd = join(work, `${id}-${command}-${lock === undefined ? 'registry' : 'lock'}`);
+      const source = lock === undefined ? 'registry' : 'lock';
+      const cwd = join(work, [id, command, source, ...flags].join('-'));
       await mkdir(cwd);
       await writeFile(join(cwd, 'package.json'), root);
       if (lock !== undefined) await writeFile(join(cwd, 'package-lock.json'), lock);
@@ -146,7 +147,7 @@ async function project(
 }
 const same = ({ ok, lock, placed }: Outcome) => ({ ok, lock, placed });
 
-const CPUS = [[1], ['x64', 1], [['x64']], [null]];
+const CPUS = [[1], ['x64', 1], [['x64']], [null], [1, '!x64']];
 const cases = CPUS.flatMap((cpu) =>
   [false, true].map(
     (deep) => [JSON.stringify(cpu), deep ? 'transitive' : 'direct', cpu, deep] as const,
@@ -181,7 +182,7 @@ it.each([false, true])(
 );
 
 // Declared divergence: under `--force` npm asks no platform and installs it; rifty refuses a `cpu`
-// list without a WebAssembly target as native (ADR-0051).
+// list with neither a WebAssembly target nor a `!` entry as native (ADR-0051).
 it('a required `cpu: [1]` under --force: npm installs it, rifty refuses it as native', async () => {
   const { npm, rifty } = await project([1], 'dependencies', false);
   expect(await npm('install', undefined, '--force')).toMatchObject({ ok: true, placed: true });
@@ -189,3 +190,34 @@ it('a required `cpu: [1]` under --force: npm installs it, rifty refuses it as na
   expect(ours).toMatchObject({ ok: false, lock: undefined, placed: false });
   expect((ours as Outcome & { error: { code?: unknown } }).error.code).toBe('ENATIVEUNSUPPORTED');
 });
+
+// A `!` entry admits the package (`native-gate-cpu-negation-and-wasm-divergence`), on either side of
+// the non-string one.
+const EXCLUDING = [1, null].flatMap((odd) =>
+  ['!x64', '!wasm32'].flatMap((exclusion) => [
+    [odd, exclusion],
+    [exclusion, odd],
+  ]),
+);
+const WAYS = [
+  ['direct', 'dependencies', false],
+  ['transitive', 'dependencies', true],
+  ['peer', 'peerDependencies', true],
+] as const;
+const excluding = EXCLUDING.flatMap((cpu) =>
+  WAYS.map(([way, place, deep]) => [JSON.stringify(cpu), way, cpu, place, deep] as const),
+);
+
+it.each(excluding)(
+  'a required `cpu: %s` (%s) is installed under --force as npm installs it, and refused without',
+  async (_, __, cpu, place, deep) => {
+    const { npm, rifty } = await project(cpu, place, deep);
+    const forced = await npm('install', undefined, '--force');
+    expect(forced).toMatchObject({ ok: true, placed: true });
+    expect(same(await rifty(undefined, { npmOptions: { force: true } }))).toEqual(same(forced));
+
+    const node = await npm('install');
+    expect(same(node)).toEqual({ ok: false, lock: undefined, placed: false });
+    expect(same(await rifty())).toEqual(same(node));
+  },
+);
