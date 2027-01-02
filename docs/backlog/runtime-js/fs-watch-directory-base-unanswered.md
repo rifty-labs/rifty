@@ -21,10 +21,17 @@ Where reached:
 - **Node process, no browser: the shipped `fs-watch.ts` over `MemoryFsSync`** (`rifty.ts`, the 504
   thrown by the store): the first `readdir` unanswered.
 - **Browser, no-COI child, a tree of 1 200 files, `recursive`** (`browser-probe-tree*`): reached, 3 of 3.
-  The owner turned busy for 45 s at 500, 1 000, 2 000 ms after the child was told to watch: `watch()`
-  returned after 30 510, 31 003, 32 004 ms, no error; the entry made in its turn was not told, the one
-  made 3 s later was (`seen ["rename later"]`; Node `["rename first","rename later"]`). The window grows
-  with the tree: about 3 ms a file (`perf/no-coi-child-watch-reads-tree-per-file`, `@parcel/watcher`).
+  20 directories of 60 files; the owner turned busy for 45 s at `lead` ms after the child was told to
+  watch. `first` is made in the turn of `watch()`, `later` 3 s after it:
+
+  ```
+  block 45000 lead 500 {"tree":"tree-1200-500","error":null,"took":30510,"seen":["rename later"]}
+  block 45000 lead 1000 {"tree":"tree-1200-1000","error":null,"took":31003,"seen":["rename later"]}
+  block 45000 lead 2000 {"tree":"tree-1200-2000","error":null,"took":32004,"seen":["rename later"]}
+  ```
+
+  Node, owner blocked 1 s: `"took":26,"seen":["rename first","rename later"]`. The window grows with the
+  tree: about 3 ms a file (`perf/no-coi-child-watch-reads-tree-per-file`, `@parcel/watcher`).
 - **Browser, no-COI child, a directory of no or one entry, owner busy before the call** (45 s): not
   reached. The first call without an answer is the target's own stat; since PR #2366 its repeat is
   answered and the snapshot too.
@@ -52,6 +59,10 @@ the repeat throws the 504 instead. For a file (`fs.watchFile`, PR #2255) the sam
 Coordinator (agent, reversible) 2027-01-02: (a) for now, (b) replaces a working late watcher with a
 throw ("No throw for working behavior"). That was before the browser reached the window; against (a):
 "No silent lie is allowed at any tier" (backlog README §Tier). Open again with the numbers above.
+
+Beside it, `fs.watchFile` of a missing path whose error changes (`ENOENT`, then the parent replaced by
+a file: `ENOTDIR`): Node makes a second zeroed call, rifty none (parity runner: `- call 2 0 0`), as `missing`
+is one flag for every error.
 
 ## Reproduce
 
