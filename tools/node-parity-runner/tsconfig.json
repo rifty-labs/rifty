@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "../..", "noEmit": true },
-  "include": ["src/**/*", "cases/**/*"]
+  "include": ["src/**/*", "cases/**/*", "facets/**/*", "facets-races/**/*"]
 }

@@ -200,6 +200,8 @@ export interface CaseRun {
   readonly nodeStdout: string;
   readonly riftyStdout: string;
   readonly match: boolean;
+  /** `nodeStdout` went through the case's `nodeDeclared`. */
+  readonly declared?: boolean;
   readonly diff?: string;
   readonly error?: string;
 }
