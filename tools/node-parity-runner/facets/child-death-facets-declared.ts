@@ -5,12 +5,12 @@
  * 8 cores at load 10–60, 2027-01-02. One declaration for every line: Node's
  * order of a fork's `'exit'` and `'disconnect'` is a race, `'exit'` first in 56 of the 6769 lines where
  * one follows the other (39 cells); its majority, `'disconnect'` first, is declared (`main`: always).
- * Node side again, 100 runs a point, 20-core WSL2, 2027-01-02: `CPUQuota` 25/50/100/200 %, 1/2/4 cores,
- * no limit 16 at once: a live cell with a second answer became a `race` of 800 runs; `spawn pair before
- * wbig` gave none, declared from CI. Frequencies are those of the machine and load taken: under a quota
- * or on fewer cores the most frequent is at times another (listed in PR #2387).
- * `fork pair end-t2 read` (declared): rifty itself answered another way in 1 of 30 runs on 2 cores (the
- * same host timers as the `facets-races/` cells); the table run by command can red on it.
+ * Node side again, 100 runs a point, WSL2 with 20 logical CPUs, 2027-01-02: `CPUQuota` 25/50/100/200 %,
+ * 1/2/4 CPUs, no limit 16 at once: a live cell with a second answer became a `race` of 800 runs; `spawn pair
+ * before wbig` gave none, declared from CI. Frequencies are those of the machine and load taken: under
+ * another the most frequent is at times another (listed in PR #2387).
+ * `fork pair end-t2 read` (declared): rifty itself answered another way in 1 of 30 runs on 2 CPUs, at load 14
+ * (the same host timers as the `facets-races/` cells); the table run by command can red on it.
  * A row: `cell | state | Node's runs | Node's answer[ | main's answer]`.
  * - `race`: Node gave more than one answer; its most frequent is declared, rifty must give it.
  * - otherwise a known difference of `main` (kinds joined by `+`): rifty must give `main`'s answer,
