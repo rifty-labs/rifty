@@ -467,7 +467,6 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         if (runs.get(rid) !== run || run.admitted) return;
         runs.delete(rid);
         if (s.activeRid === rid) s.activeRid = null;
-        s.trailing.delete(rid);
         const fence = fenceSession(s, error);
         run.stdinEnded = true;
         rejectStdin(run, fence);
@@ -853,7 +852,6 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
               s.env = frame.env;
               run.resolve(result);
             } catch (caught) {
-              s.trailing.delete(frame.rid);
               run.reject(caught instanceof Error ? caught : new Error(String(caught)));
             }
           }

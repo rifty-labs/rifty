@@ -323,7 +323,7 @@ describe('pty-client', () => {
     expect(secondChunks).toEqual([]);
   });
 
-  // `server & fg`: the job runs on, the line ends with `fg`'s refusal (`pty:exit.error`).
+  // `server & kill 0`: the job runs on, the line ends with the refusal of `kill 0` (`pty:exit.error`).
   it('keeps the output authority of a run whose line failed', async () => {
     const { client, sent } = harness();
     const chunks: string[] = [];
@@ -338,9 +338,9 @@ describe('pty-client', () => {
       exit: { code: 1, signal: null },
       cwd: '/',
       env: {},
-      error: 'Not implemented: shell.builtin',
+      error: 'Not implemented: shell.kill.group',
     });
-    await expect(run.promise).rejects.toThrow('Not implemented: shell.builtin');
+    await expect(run.promise).rejects.toThrow('Not implemented: shell.kill.group');
     deliverChunk(client, sid, rid, 'job');
     expect(chunks).toEqual(['job']);
   });
