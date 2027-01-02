@@ -1,0 +1,17 @@
+# git version 2.53.0, Node v24.16.0
+shell stash: 0 | list "stash@{0}: WIP on main: 106c037 base\n"
+ [in the window] B pushed "42ff1bc747d38675409ac378a784cd57d1b40e87" | B's list ["WIP on main: 106c037 base","WIP on main: 106c037 base"]
+A drop: ok | window hit: true
+stash list after: "" | refs/stash there: false | logs/refs/stash there: false
+g on disk: "base\n" (B stashed "second stash")
+log -1 of B's stash: 0 "42ff1bc747d38675409ac378a784cd57d1b40e87 WIP on main: 106c037 base\n"
+
+$ PUSH=shell
+# git version 2.53.0, Node v24.16.0
+shell stash: 0 | list "stash@{0}: WIP on main: 106c037 base\n"
+ shell stash: 0
+ [in the window] B pushed "42ff1bc747d38675409ac378a784cd57d1b40e87" | B's list ["WIP on main: 106c037 base","WIP on main: 106c037 base"]
+A drop: ok | window hit: true
+stash list after: "" | refs/stash there: false | logs/refs/stash there: false
+g on disk: "base\n" (B stashed "second stash")
+log -1 of B's stash: 0 "42ff1bc747d38675409ac378a784cd57d1b40e87 WIP on main: 106c037 base\n"

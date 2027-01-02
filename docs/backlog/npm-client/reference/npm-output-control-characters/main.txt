@@ -1,0 +1,6 @@
+banner of npm run x, stdout | npm | exit 0 | a…d: a ^ G b ^ [ c ^ [ d
+banner of the project postinstall at npm install, stdout | npm | exit 0 | a…d: a ^ G b ^ [ c ^ [ d
+banner of npm run x, stdout | rifty coi | exit 0 | a…d: a U+0007 b U+001b c U+009b d
+banner of the project postinstall at npm install, stdout | rifty coi | exit 0 | a…d: a U+0007 b U+001b c U+009b d
+banner of npm run x, stdout | rifty no-coi | exit 0 | a…d: a U+0007 b U+001b c U+009b d
+banner of the project postinstall at npm install, stdout | rifty no-coi | exit 0 | a…d: a U+0007 b U+001b c U+009b d

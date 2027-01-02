@@ -1,0 +1,1 @@
+- `filenameToUrl` (`module-url.ts`): canonical POSIX paths take a primordial-safe zero-`URL` fast path returning `` `file://${filename}` `` directly, avoiding eager `ada.wasm` (and `zlib.wasm`) compilation on ESM loads that never construct a `URL` while falling back to normalized `fileURLFromResolvedPath` for non-canonical or encoded paths.

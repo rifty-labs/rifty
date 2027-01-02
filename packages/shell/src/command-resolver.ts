@@ -22,6 +22,7 @@ import {
   SHELL_RUN_PROGRAM_NAMES,
 } from './command-names.ts';
 import {
+  DEFAULT_PATH,
   deniedBash,
   executable,
   lacksInterpreter,
@@ -86,9 +87,14 @@ export class CommandResolver {
     name: string,
     cwd: string,
     env: Readonly<Record<string, string>> = {},
-    /** Programs only: `exec`. */
-    exec = false,
+    /** `exec`: programs only; `standard`: `command -p`, no upward `.bin`; `bash`: `command -v`'s (`locate`). */
+    {
+      exec = false,
+      standard = false,
+      bash,
+    }: { exec?: boolean; standard?: boolean; bash?: boolean } = {},
   ): CommandResolution {
+    if (bash !== undefined) return this.locate(name, cwd, env, { bash, standard });
     if (this.binSh) return this.resolveBinSh(name, cwd, env, exec);
     // bash is a file on PATH: a project's own may come first, and `$BASH` is the one found.
     const command = name === 'bash' ? undefined : this.registered.get(name);
@@ -97,7 +103,7 @@ export class CommandResolver {
     if (name.includes('/')) return this.resolveDirect(name, cwd);
     const found = this.resolvePath(name, cwd, env);
     if (found !== null) return found;
-    return this.resolveBin(name, cwd);
+    return standard ? { kind: 'miss', reason: 'bare' } : this.resolveBin(name, cwd);
   }
 
   /** A registered command that is also a program file (`cat`, `echo`, `node`, `ps`); not `cd`, `help`. */
@@ -147,6 +153,93 @@ export class CommandResolver {
       } else if (reached.code === 'ELOOP') reason = 'loop';
     }
     return denied ?? { kind: 'miss', reason };
+  }
+
+  /**
+   * What `which` and `command -v` name: by the file's mode, not whether it starts — the first regular
+   * file on `PATH` with its execute bit (debianutils `which`, dash), a bash's `command -v` else the
+   * first file, unless a directory of the name comes before it; the terminal's upward `.bin` after
+   * `PATH`, not for `command -p` (`standard`). A name with `/`: that file by the same bit, to dash's
+   * `command -v` whatever its mode. From a file whose mode is not kept (`FsStat.modeKept`) on: what a
+   * start finds; where that is on `PATH` nothing or a bash script without its bit, bash's `command -v` the first
+   * file before it, if no directory of the name came first. `bash`: `command -v`'s, whether its shell
+   * is a bash; `which`: absent.
+   */
+  locate(
+    name: string,
+    cwd: string,
+    env: Readonly<Record<string, string>>,
+    /** `program`: `which` run as a program (`/bin/sh`'s registry, dash's default `PATH`). */
+    {
+      bash,
+      program = false,
+      standard = false,
+    }: { bash?: boolean; program?: boolean; standard?: boolean } = {},
+  ): CommandResolution {
+    const dash = program || this.binSh;
+    // A program knows no builtin (`/usr/bin/which cd`: 1), `/bin/sh` only its own; bash is a file.
+    const skip = program || name === 'bash' || (dash && !DASH_BUILTIN_NAMES.has(name));
+    const own = skip ? undefined : this.registered.get(name);
+    if (own) return { kind: 'registered', command: own };
+    const fs = this.fileSystem();
+    const miss = { kind: 'miss', reason: 'bare' } as const;
+    // A bash process among `/bin/sh`'s (`bash -c`) is bash; a nameless `binSh` shell is dash.
+    const lax = bash && (!this.binSh || this.bash);
+    if (name.includes('/')) {
+      const direct = this.resolveDirect(name, cwd);
+      if (direct.kind !== 'file') return direct;
+      const stat = fs.statSync(direct.path);
+      if (stat.modeKept === false) return direct;
+      const named = (bash !== undefined && !lax) || executable(stat);
+      return named ? { ...direct, denied: false } : miss; // `denied` is a start's error
+    }
+    let first: CommandResolution | undefined;
+    const found = (
+      path: string,
+      spelled: string,
+      source: 'path' | 'bin',
+      stat: { mode?: number },
+    ) => {
+      const file = { kind: 'file', path, spelled, source } as const;
+      if (executable(stat)) return file;
+      first ??= file;
+      return undefined;
+    };
+    const path = program ? (env.PATH ?? DEFAULT_PATH) : env.PATH;
+    if (path !== undefined || dash)
+      for (const [at, spelled] of spellings(name, path ?? '').entries()) {
+        const reached = reach(fs, cwd, spelled);
+        if (reached.kind === 'file') {
+          if (reached.stat?.modeKept === false) {
+            const rest = { ...env, PATH: (path ?? '').split(':').slice(at).join(':') };
+            const started = program
+              ? this.resolveProgram(name, cwd, rest)
+              : this.resolve(name, cwd, rest, { standard });
+            const fails = started.kind === 'miss' || (started.kind === 'file' && started.denied);
+            return fails && lax && first?.kind === 'file' ? first : started;
+          }
+          const file = found(reached.path, spelled, 'path', reached.stat ?? {});
+          if (file) return file;
+        } else if (reached.kind === 'dir') first ??= miss;
+        else if (reached.kind === 'missing' && reached.path) {
+          const dir = programDirName(reached.path) ?? '';
+          const program =
+            name === 'bash' && !dash
+              ? dir === 'bash' && this.registered.get(name)
+              : this.program(dir);
+          if (program) return { kind: 'registered', command: program, spelled };
+        }
+      }
+    for (let dir = normalizePath(cwd); !dash && !standard && name !== ''; dir = parentPath(dir)) {
+      const candidate = joinPath(dir, 'node_modules', '.bin', name);
+      const stat = fs.statSyncOrNull(candidate);
+      if (stat?.isFile && stat.modeKept === false) return this.resolveBin(name, dir);
+      const file = stat?.isFile ? found(candidate, candidate, 'bin', stat) : undefined;
+      if (file) return file;
+      if (stat?.isDirectory) first ??= miss;
+      if (dir === '/') break;
+    }
+    return (lax && first) || miss;
   }
 
   /** POSIX `PATH` search; `null` when `PATH` is unset or holds no such file. */

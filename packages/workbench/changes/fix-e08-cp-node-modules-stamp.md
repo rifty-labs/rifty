@@ -1,0 +1,1 @@
+- A program's copy of `node_modules` to a directory of another name (`fs.cpSync`, `fs.cp`, `fs.promises.cp`, `cp -r`), and of `node_modules/.rifty-install-stamp.json` alone to a file of another name, no longer gets EPERM: the copy holds every entry, the record as an ordinary file, as on Node. Writing, renaming or copying onto the record is still refused.

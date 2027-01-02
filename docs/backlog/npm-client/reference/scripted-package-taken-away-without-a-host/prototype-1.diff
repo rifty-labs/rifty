@@ -1,0 +1,151 @@
+diff --git a/packages/npm-client/src/install-packages.ts b/packages/npm-client/src/install-packages.ts
+index 8da226c718..1d8d6bc8f1 100644
+--- a/packages/npm-client/src/install-packages.ts
++++ b/packages/npm-client/src/install-packages.ts
+@@ -30,7 +30,7 @@ import {
+   companionError,
+   twinDownloadError,
+ } from './internal/shadow/substitution.ts';
+-import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
++import type { Lockfile, LockfileEntry, NormalizedResolvedPackage } from './linker.ts';
+ import { assertNativeSupported, nativeSupported } from './native-gate.ts';
+ import { normalizePackageBin } from './package-bin.ts';
+ import { KeyNotSentError } from './registry.ts';
+@@ -148,6 +148,8 @@ export function refusedPackages(root: ArboristNode, policy: PackagePolicy, npm:
+ 
+ export interface PackagePolicy extends TreePolicy {
+   readonly refusesScripts: boolean;
++  /** `PriorTree.ran` of this install. */
++  ran?: ReadonlyMap<string, LockfileEntry>;
+ }
+ 
+ function leaveOut(
+@@ -265,7 +267,7 @@ function refusal(node: ArboristNode, policy: PackagePolicy): unknown {
+     // Under `--force` npm does not ask.
+     const { cpu, os } = node.package as { readonly cpu?: string[]; readonly os?: string[] };
+     assertNativeSupported(name, version, { cpu, os });
+-    return policy.refusesScripts && hasScripts(node)
++    return policy.refusesScripts && hasScripts(node) && !hasRun(node, policy)
+       ? installScriptRefusal(`${name}@${version}`, installScriptOf(scriptsOf(node)))
+       : undefined;
+   } catch (error) {
+@@ -273,6 +275,12 @@ function refusal(node: ArboristNode, policy: PackagePolicy): unknown {
+   }
+ }
+ 
++/** npm runs nothing of a package that is there unchanged. */
++function hasRun({ location, version, integrity }: ArboristNode, { ran }: PackagePolicy): boolean {
++  const there = ran?.get(location);
++  return there?.version === version && !!integrity && there.integrity === integrity;
++}
++
+ const scriptsOf = (node: ArboristNode) =>
+   node.package.scripts as Record<string, string> | undefined;
+ 
+diff --git a/packages/npm-client/src/install-tree.ts b/packages/npm-client/src/install-tree.ts
+index a860ce7f45..0a3920afeb 100644
+--- a/packages/npm-client/src/install-tree.ts
++++ b/packages/npm-client/src/install-tree.ts
+@@ -59,6 +59,8 @@ export interface PriorTree {
+   readonly isForeign?: boolean;
+   /** `npm ci`: a tree the lock does not have is refused. */
+   readonly frozen?: boolean;
++  /** Packages whose install scripts have run, by the record, where disk still holds them. */
++  readonly ran?: ReadonlyMap<string, LockfileEntry>;
+ }
+ 
+ export interface TreePolicy {
+diff --git a/packages/npm-client/src/installed-tree-record.ts b/packages/npm-client/src/installed-tree-record.ts
+index 51f4eaeda1..e6ea2c1d91 100644
+--- a/packages/npm-client/src/installed-tree-record.ts
++++ b/packages/npm-client/src/installed-tree-record.ts
+@@ -129,6 +129,24 @@ export async function finishedPackages(
+   return { finished, anew };
+ }
+ 
++/** Of the packages with install scripts the record names, those disk still holds. */
++export async function ranPackages(
++  vfs: Vfs,
++  cwd: string,
++  record: string | null,
++): Promise<ReadonlyMap<string, LockfileEntry>> {
++  const ran = new Map<string, LockfileEntry>();
++  if (record === null) return ran;
++  for (const [path, entry] of Object.entries(recordedPackages(record))) {
++    if (!entry.hasInstallScript || entry.link || !path.includes('node_modules/')) continue;
++    const name =
++      entry.name ?? path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
++    if (await holds(vfs, joinPath(cwd, path), { name, version: entry.version }))
++      ran.set(path, entry);
++  }
++  return ran;
++}
++
+ function recordedPackages(text: string): Readonly<Record<string, LockfileEntry>> {
+   return parseTreeRecord(text)?.packages ?? {};
+ }
+diff --git a/packages/npm-client/src/installer.ts b/packages/npm-client/src/installer.ts
+index ae9c640ff0..3b28d35024 100644
+--- a/packages/npm-client/src/installer.ts
++++ b/packages/npm-client/src/installer.ts
+@@ -40,6 +40,7 @@ import {
+   installedEntries,
+   isProof,
+   parseTreeRecord,
++  ranPackages,
+   readTreeRecord,
+   restoreTreeRecord,
+   writeTreeRecord,
+@@ -420,12 +421,17 @@ export async function install(
+     parseTreeRecord(record) as Lockfile | null,
+   )) as Lockfile | null;
+   const before = await withoutUnlinked(opts.vfs, opts.cwd, priorLockfile);
++  // Not of a tree that has been replaced.
++  const proof =
++    !replacesTree && isProof(opts.vfs, opts.cwd, record, opts.keptTree === true) ? record : null;
++  const ran = opts.scripts ? new Map() : await ranPackages(opts.vfs, opts.cwd, proof);
+   let resolved: ResolvedProject;
+   try {
+     resolved = await project.resolve(
+       {
+         ...{ lock: existingLockfile, record: recorded, frozen: isFrozen },
+         absentBuilds: absentBuildsOf(recorded),
++        ran,
+         isForeign: opts.foreignTree === true,
+       },
+       downloads,
+@@ -544,9 +550,6 @@ export async function install(
+         tree.filled,
+       )
+     : [];
+-  // Not of a tree that has been replaced.
+-  const proof =
+-    !replacesTree && isProof(opts.vfs, opts.cwd, record, opts.keptTree === true) ? record : null;
+   const { finished: proven, anew } = await finishedPackages(
+     opts.vfs,
+     opts.cwd,
+@@ -725,6 +728,12 @@ export async function install(
+       ]),
+       resolved.absentBuilds,
+     );
++  else if (proof !== null && [...ran.keys()].some((path) => finished.has(path)))
++    // Of an install nobody ran scripts in, what was finished before it.
++    await writeTreeRecord(
++      ...([opts.vfs, opts.cwd, lockfile] as const),
++      new Set([...finished].filter((path) => !removed.has(path))),
++    );
+   throwIfAborted(opts.signal);
+   for (const { of, name, version, location } of resolved.bindings) {
+     if (removed.has(location)) continue; // with its package, whose script failed
+diff --git a/packages/npm-client/src/project-tree.ts b/packages/npm-client/src/project-tree.ts
+index c0eb775191..15f8fd7efa 100644
+--- a/packages/npm-client/src/project-tree.ts
++++ b/packages/npm-client/src/project-tree.ts
+@@ -127,6 +127,7 @@ export function openProject({
+   return {
+     async resolve(prior, downloads, add) {
+       let resolution: InstallResolution = prior.lock ? 'lockfile' : 'metadata';
++      policy.ran = prior.ran;
+       const load = packuments(opts);
+       const requests = { ...optionalDependencies, ...dependencies };
+       const isAdmitted = (name: string, spec: string) => {

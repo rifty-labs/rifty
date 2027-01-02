@@ -1,0 +1,212 @@
+[
+  {
+    "file": "empty-operand",
+    "command": "cd \"\" && pwd",
+    "host": "exit 1; stdout \"\"; stderr \"cd: null directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 1; stdout \"\"; stderr \"cd: null directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"cd: null directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "empty-operand",
+    "command": "cd \"\" && rm -rf *",
+    "host": "exit 1; stdout \"\"; stderr \"cd: null directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 1; stdout \"\"; stderr \"cd: null directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"cd: null directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "empty-operand",
+    "command": "cp -r l \"\"",
+    "host": "exit 1; stdout \"\"; stderr \"cp: cannot overwrite directory '' with non-directory 'l'\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 1; stdout \"\"; stderr \"cp: cannot overwrite directory '' with non-directory 'l'\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"cp: cannot overwrite directory '' with non-directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "empty-operand",
+    "command": "env \"\"",
+    "host": "exit 127; stdout \"\"; stderr \"env: '': No such file or directory\\nenv: use -[v]S to pass options in shebang lines\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 127; stdout \"\"; stderr \"env: '': No such file or directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 127; stdout \"\"; stderr \"env: '': No such file or directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": false
+  },
+  {
+    "file": "empty-operand",
+    "command": "mv f \"\"",
+    "host": "exit 1; stdout \"\"; stderr \"mv: cannot overwrite directory '' with non-directory 'f'\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 1; stdout \"\"; stderr \"mv: cannot overwrite directory '' with non-directory 'f'\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: cannot overwrite directory '' with non-directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "empty-operand",
+    "command": "mv l \"\"",
+    "host": "exit 1; stdout \"\"; stderr \"mv: cannot overwrite directory '' with non-directory 'l'\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 1; stdout \"\"; stderr \"mv: cannot overwrite directory '' with non-directory 'l'\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: cannot overwrite directory '' with non-directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "empty-operand",
+    "command": "mv -n d \"\"",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing ''\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "empty-operand",
+    "command": "mv -n f \"\"",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing ''\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "empty-operand",
+    "command": "mv -n l \"\"",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing ''\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "empty-operand",
+    "command": "realpath \"\"",
+    "host": "exit 1; stdout \"\"; stderr \"error: error: invalid value for one of the arguments\\n\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 1; stdout \"\"; stderr \"realpath: '': No such file or directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"realpath: '': No such file or directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": false
+  },
+  {
+    "file": "empty-operand",
+    "command": "realpath f \"\"",
+    "host": "exit 1; stdout \"\"; stderr \"error: error: invalid value for one of the arguments\\n\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "gnu97bash53": "exit 1; stdout \"/t/f\\n\"; stderr \"realpath: '': No such file or directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "recorded94bash539": "exit 1; stdout \"/t/f\\n\"; stderr \"realpath: '': No such file or directory\\n\"; tree \"d/ d/g=\\\"g\\\" f=\\\"f\\\" l@f\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": false
+  },
+  {
+    "file": "cp-mv",
+    "command": "mv -n l l2",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing 'l2'\\n\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "cp-mv",
+    "command": "mv -n dangling dangling",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing 'dangling'\\n\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "cp-mv",
+    "command": "mv -n f dangling",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing 'dangling'\\n\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "cp-mv",
+    "command": "mv -n f f",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing 'f'\\n\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "cp-mv",
+    "command": "mv -n l l",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing 'l'\\n\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "cp-mv",
+    "command": "mv -n f l",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing 'l'\\n\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "cp-mv",
+    "command": "mv -n l f",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing 'f'\\n\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope f[640]=\\\"f\\\" g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "cp-mv",
+    "command": "mv -n d/a f d/",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/f[640]=\\\"f\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/f[640]=\\\"f\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing 'd/a'\\n\"; tree \"d[750]/ d/a[644]=\\\"da\\\" d/f[640]=\\\"f\\\" d/lf@../f d/sub[755]/ d/sub/x[644]=\\\"x\\\" dangling@nope g[644]=\\\"g\\\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "cp-mv",
+    "command": "cd p && mv -n . ../e",
+    "host": "exit 0; stdout \"\"; stderr \"\"; tree \"a[755]/ a/b[755]/ a/b/f[644]=\\\"F\\\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\\\"keep\\\" p@a/b\"",
+    "gnu97bash53": "exit 0; stdout \"\"; stderr \"\"; tree \"a[755]/ a/b[755]/ a/b/f[644]=\\\"F\\\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\\\"keep\\\" p@a/b\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"mv: not replacing '../e/.'\\n\"; tree \"a[755]/ a/b[755]/ a/b/f[644]=\\\"F\\\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\\\"keep\\\" p@a/b\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  },
+  {
+    "file": "cp-mv",
+    "command": "cp -r d e",
+    "host": "exit 1; stdout \"\"; stderr \"cp: cannot overwrite directory 'e/d/a' with non-directory 'd/a'\\n\"; tree \"d[750]/ d/a[644]=\\\"A\\\" d/z[644]=\\\"Z\\\" e[755]/ e/d[755]/ e/d/a[755]/ e/d/z[644]=\\\"Z\\\"\"",
+    "gnu97bash53": "exit 1; stdout \"\"; stderr \"cp: cannot overwrite directory 'e/d/a' with non-directory 'd/a'\\n\"; tree \"d[750]/ d/a[644]=\\\"A\\\" d/z[644]=\\\"Z\\\" e[755]/ e/d[755]/ e/d/a[755]/ e/d/z[644]=\\\"Z\\\"\"",
+    "recorded94bash539": "exit 1; stdout \"\"; stderr \"cp: cannot overwrite directory 'e/d/a' with non-directory\\n\"; tree \"d[750]/ d/a[644]=\\\"A\\\" d/z[644]=\\\"Z\\\" e[755]/ e/d[755]/ e/d/a[755]/ e/d/z[644]=\\\"Z\\\"\"",
+    "treeHostEq94": true,
+    "tree97Eq94": true,
+    "hostEq97": true
+  }
+]

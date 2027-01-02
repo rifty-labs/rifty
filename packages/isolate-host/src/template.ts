@@ -41,7 +41,10 @@ export function decodeCount(): number {
 /**
  * `artifact` (its buffer handed over) decoded on a thread of its own: the event loop runs
  * meanwhile. The thread holds the process as pending I/O would, ended at its answer; a refusal comes back
- * as thrown there; the thread lost (out of heap: `ERR_WORKER_OUT_OF_MEMORY`) rejects with its error.
+ * as thrown there; the thread lost (out of heap: `ERR_WORKER_OUT_OF_MEMORY`) rejects with its error,
+ * unless V8's fatal OOM there ends the whole process (ADR-0572 Corrections 2027-01-01, audit I02).
+ * Settled once the thread has ended, not at its answer: a `process.exit` while a thread is still being
+ * torn down can hang Node 24 (two parallel registrations, then `process.exit`).
  */
 function decodeOffThread(artifact: Uint8Array): Promise<Decoded> {
   decodes++;
@@ -49,21 +52,32 @@ function decodeOffThread(artifact: Uint8Array): Promise<Decoded> {
     const thread = new Worker(DECODER, {
       workerData: artifact,
       transferList: [artifact.buffer as ArrayBuffer],
-      // None of the process's Node options: a worker refuses some (`--input-type`); V8's apply.
+      // None of the process's Node options, V8's alone apply: a worker refuses some (`--input-type`),
+      // and a `NODE_OPTIONS` preload's pending work (a `dns.lookup`) would hold the thread's end.
       execArgv: [],
+      env: { ...process.env, NODE_OPTIONS: '' },
     });
+    // The first outcome to arrive stands: a thread failing after its answer does not undo it.
+    let settle: (() => void) | undefined;
     thread.on('message', (message: unknown) => {
-      // Its one answer, by its key; anything else posted (a preload's, `--watch`'s) is not.
+      // Its one answer, by its key; anything else posted (`--watch`'s) is not.
       const m = (message as { [ANSWER]?: Answer } | null)?.[ANSWER];
       if (m === undefined) return;
-      // Whatever else holds the thread (a preload's handle) does not hold the process.
+      settle ??= !('error' in m)
+        ? () => resolve(m)
+        : () => reject(m.code === undefined ? m.error : coded(m.error, String(m.code)));
+      // Whatever else holds the thread does not hold the process.
       void thread.terminate();
-      if (!('error' in m)) resolve(m);
-      else reject(m.code === undefined ? m.error : coded(m.error, String(m.code)));
     });
-    thread.on('error', reject);
+    thread.on('error', (error) => {
+      settle ??= () => reject(error);
+    });
     thread.on('exit', (code) =>
-      reject(new Error(`isolate-host template: the decode thread exited (${code}) with no result`)),
+      settle === undefined
+        ? reject(
+            new Error(`isolate-host template: the decode thread exited (${code}) with no result`),
+          )
+        : settle(),
     );
   });
 }

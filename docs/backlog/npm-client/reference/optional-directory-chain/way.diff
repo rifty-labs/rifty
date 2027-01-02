@@ -1,0 +1,5 @@
+--- a/packages/npm-client/src/install-packages.ts
++++ b/packages/npm-client/src/install-packages.ts
+@@ omissionOf
+-  if (own !== undefined || !to.inert || seen.has(to)) return own;
++  if (own !== undefined || !(to.inert || asked.isLink) || seen.has(to)) return own;

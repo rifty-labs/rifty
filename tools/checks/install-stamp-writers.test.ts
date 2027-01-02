@@ -57,6 +57,20 @@ describe('install-stamp one-writer gate', () => {
     ).toEqual(['copyClaim']);
   });
 
+  it('follows the imported name of the claim, renamed too', () => {
+    expect(
+      operations(`
+        import { INSTALL_RECORD_NAME, INSTALL_RECORD_SUFFIX } from '@riftydev/io/internal/install-record';
+        import { INSTALL_STAMP_BASENAME as CLAIM } from './install-stamp.ts';
+        const path = dir + '/' + CLAIM;
+        fs.writeFileSync(path, bytes);
+        fs.rmSync(root + INSTALL_RECORD_SUFFIX, { force: true });
+        fs.copyFileSync(from, join(dir, INSTALL_RECORD_NAME));
+        if (child.name === CLAIM) fs.readFileSync(child.path);
+      `),
+    ).toEqual(['writeFileSync', 'rmSync', 'copyFileSync']);
+  });
+
   it('rejects install-tree ancestor mutations and helper calls outside acquisition', () => {
     expect(
       operations(`

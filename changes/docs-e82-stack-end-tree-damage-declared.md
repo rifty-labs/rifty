@@ -1,0 +1,1 @@
+- Docs: compat says that near the end of the stack, in the realm that owns an OPFS store, a sync `fs` call may also make a later call take from the disk what was saved before, and a `flush()` or `fence()` may lose the changes made before it (`docs/backlog/vfs/opfs-sync-call-out-of-stack-tears-the-tree.md`).

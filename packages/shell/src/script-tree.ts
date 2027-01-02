@@ -41,8 +41,14 @@ export interface Branch {
   condition: Program;
   body: Program;
 }
+export type Condition =
+  | { kind: 'and' | 'or'; left: Condition; right: Condition }
+  | { kind: 'not'; test: Condition }
+  | { kind: 'group'; test: Condition }
+  | { kind: 'test'; op: string; operand: Word; right?: Word };
 export type Command = { redirects: Redirect[] } & (
   | { kind: 'simple'; assignments: Word[]; words: Word[] }
+  | { kind: 'condition'; test: Condition; at: number }
   | { kind: 'if'; branches: Branch[]; otherwise: Program }
   /** Without `words`: over `"$@"`. */
   | { kind: 'for'; at: number; name: string; words?: Word[]; body: Program }
@@ -73,6 +79,9 @@ export type Program = { join: Join; stages: Command[]; negate?: boolean }[];
 /** bash's names of where a command stands; `[0]` of one is the name's own value. */
 export const PLACE = /^(BASH_SOURCE|FUNCNAME|LINENO)(?:\[0\])?$/u;
 
+/** The word's own text, quotes off; each expansion is a NUL. */
+export const writtenText = ({ parts }: Word): string =>
+  parts.map((part) => (part.kind === 'literal' ? part.text : '\0')).join('');
 /** A word's text when no part needs expansion; `undefined` otherwise. */
 export function literalText(word: Word): string | undefined {
   let text = '';

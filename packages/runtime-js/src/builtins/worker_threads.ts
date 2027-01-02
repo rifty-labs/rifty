@@ -607,7 +607,6 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
     return null;
   }
   const launch = bootstrap.launch;
-  if (launch.ports !== undefined) kernelWorkers().adoptThreadPorts(launch.ports);
   const context: WorkerThreadContext = {
     parentPort: kernelWorkers().threadPort(proc, (port, msg) =>
       withSameRealmWorkerContextSync(context, () => deliverToPort(port, msg)),

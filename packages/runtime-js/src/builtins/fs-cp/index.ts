@@ -2,6 +2,7 @@
  * `fs.cpSync` and the copy behind `fs.cp` and `fs.promises.cp`: the walk (`copy-paths.ts`) is
  * `fs-cp.js`, a file the first copy reads (ADR-0640), by `tools/publishing/generate-fs-cp.mjs`.
  */
+import { isInstallRecordCopy } from '@riftydev/io/internal/install-record';
 import { VfsError, normalizePath } from '@riftydev/vfs/internal';
 import { setModuleFrames } from '../../internal/error-stack-hook.ts';
 import { mkdirSync, rmdirSync } from '../fs-entry-ops.ts';
@@ -20,6 +21,7 @@ export type { CpOptions } from './copy-paths.ts';
 const NODE_FILE = 'node:internal/fs/cp/cp';
 /** What the file takes from the bundle: `HOST` of the generator names each one's module. */
 const host = () => ({
+  isInstallRecordCopy,
   VfsError,
   normalizePath,
   mkdirSync,

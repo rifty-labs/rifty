@@ -1,0 +1,23 @@
+main d6488c5f3f, 2027-01-01, Node v24.16.0, Linux x64, npm 11.21.3, Chromium of Playwright 1.60
+
+# probe.spec.ts
+## a line in its code
+opened: stamp there, .package-lock.json absent, the edit absent
+edited: stamp there, .package-lock.json absent, the edit there
+npm install: exit 0, its lines with picocolors ["npm: + picocolors@1.1.1 (cached)"], its last line "npm: installed 12 package(s)", stamp there, .package-lock.json there, the edit absent
+edited again: stamp there, .package-lock.json there, the edit there
+npm install again: exit 0, its lines with picocolors ["npm: + picocolors@1.1.1 (cached)"], its last line "npm: installed 12 package(s)", stamp there, .package-lock.json there, the edit there
+health healthy
+## a field in its package.json
+opened: stamp there, .package-lock.json absent, the edit absent
+edited: stamp there, .package-lock.json absent, the edit there
+npm install: exit 0, its lines with picocolors ["npm: + picocolors@1.1.1 (cached)"], its last line "npm: installed 12 package(s)", stamp there, .package-lock.json there, the edit absent
+edited again: stamp there, .package-lock.json there, the edit there
+npm install again: exit 0, its lines with picocolors ["npm: + picocolors@1.1.1 (cached)"], its last line "npm: installed 12 package(s)", stamp there, .package-lock.json there, the edit there
+health healthy
+
+# npm.mts
+## a line in its code
+npm install: .package-lock.json there; edited, npm install: exit 0, the edit there
+## a field in its package.json
+npm install: .package-lock.json there; edited, npm install: exit 0, the edit there

@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+# Chromium start-up env race (#2328): as ci.yml. Firefox/WebKit use system fontconfig 2.15: unread.
+env:
+  FC_FONTATIONS: '1'
+
 jobs:
   e2e:
     name: ${{ matrix.lane }} / ${{ matrix.engine }} (record only)

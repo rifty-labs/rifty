@@ -1,14 +1,25 @@
 /**
- * Under `preload.mjs`: the artifacts given (files) registered all at once, each on its decode
- * thread, then each decoded synchronously on this thread; prints per artifact whether the two agree
- * (identity, budget, the pack byte for byte). Run by plain `node` (type stripping).
+ * Under `clock.mjs`, on this thread and the decode threads: the artifacts given (files) registered
+ * all at once by the package at argv 2, each on its decode thread, then each decoded synchronously
+ * on this thread; prints per artifact whether the two agree (identity, budget, the pack byte for
+ * byte). Run by plain `node` (type stripping).
  */
 import { readFileSync } from 'node:fs';
-import { loadCodec } from '../../../src/codec-loader.ts';
-import { decodeArtifact } from '../../../src/template-decode.ts';
-import { registerTemplate, registeredTemplate } from '../../../src/template.ts';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const artifacts = process.argv.slice(2).map((file) => readFileSync(file));
+const [root, ...files] = process.argv.slice(2) as [string, ...string[]];
+const src = (file: string): string => pathToFileURL(join(root, 'src', file)).href;
+const { loadCodec }: typeof import('../../../src/codec-loader.ts') = await import(
+  src('codec-loader.ts')
+);
+const { decodeArtifact }: typeof import('../../../src/template-decode.ts') = await import(
+  src('template-decode.ts')
+);
+const { registerTemplate, registeredTemplate }: typeof import('../../../src/template.ts') =
+  await import(src('template.ts'));
+
+const artifacts = files.map((file) => readFileSync(file));
 const c = await loadCodec();
 const identities = await Promise.all(artifacts.map((a) => registerTemplate(a)));
 const rows = artifacts.map((a, i) => {

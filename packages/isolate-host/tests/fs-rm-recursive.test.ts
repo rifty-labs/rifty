@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import forms from '../../../tools/node-parity-runner/cases/fs/rm-recursive-forms.case.ts';
 import openFile from '../../../tools/node-parity-runner/cases/fs/rm-recursive-open-file.case.ts';
 import watch from '../../../tools/node-parity-runner/cases/fs/rm-recursive-watch.case.ts';
+import type { ParityCase } from '../../../tools/node-parity-runner/src/types.ts';
 import { createSandbox } from '../src/index.ts';
 import { smallArtifact } from './small-template.ts';
 import { nodeRun } from './support.ts';
@@ -39,9 +40,11 @@ async function inIsolate(text: string, template?: Uint8Array): Promise<string> {
 }
 
 describe('fs/rm-recursive-* parity cases in the isolate', () => {
-  for (const [name, c] of Object.entries({ forms, openFile, watch }))
+  for (const [name, c] of Object.entries<ParityCase>({ forms, openFile, watch }))
     it(name, { timeout: 120_000 }, async () => {
-      expect(await inIsolate(c.code)).toBe(await inNode(c.code));
+      const isolate = await inIsolate(c.code);
+      const node = await inNode(c.code);
+      expect(isolate).toBe(c.nodeDeclared?.(node) ?? node);
     });
 });
 

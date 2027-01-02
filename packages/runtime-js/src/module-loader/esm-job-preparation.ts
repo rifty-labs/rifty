@@ -6,7 +6,7 @@ import {
   setCompilation,
   setModuleFrames,
 } from '../internal/error-stack-hook.ts';
-import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
+import { publishRuntimeGlobal } from '../internal/worker-globals.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { embedderScope } from './embedder-scope.ts';
@@ -46,9 +46,6 @@ export function finishPreparation(
   // Before a dependency's hooks run, as Node, which has compiled it by now.
   // Node keeps none of a URL that is no file's.
   if (resolved.url !== resolved.id) keepSourceMap(urlOf(resolved), source);
-  const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
-  stash[resolved.id] = transformed.body;
-  publishRuntimeGlobal('esmStash', stash);
 
   const globals = deps.childGlobal ? [CHILD_GLOBALS] : [];
   const dependencies: PreparedDependency[] = [];

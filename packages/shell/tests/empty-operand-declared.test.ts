@@ -1,12 +1,14 @@
 /**
  * The empty operand names nothing (path_resolution(7): `ENOENT`), in every shell command and
- * construct that takes a path: each cell against GNU bash 5.2 / coreutils 9.4 / grep / findutils /
- * git, measured live (bash in a temp dir, `LC_ALL=C`): exit status, stdout, stderr, the tree after.
- * GNU's own per-command answers stay theirs (`rm -f ""` 0, `wc` its zero-length check, `cd ""` no
- * error, `mv f ""` reading the destination as `.`). Root-operand `rm` rows pin GNU's coreutils 9.4
- * output measured inside an isolated `unshare -Urm` pure tmpfs chroot so neither host nor CI ever
- * runs recursive `rm` against `/`. Cells rifty answers otherwise are declared with rifty's row and
- * the reason: pinned both ways, a fix reds its row.
+ * construct that takes a path: each cell against GNU bash 5.3.9 / coreutils 9.4 / grep 3.11 /
+ * findutils 4.9.0 / git 2.53.0 (`sh -c`: dash 0.5.12) as recorded (`fixtures/empty-operand/linux.json`; live where the
+ * row's tools are those versions, `_gnu-recorded.ts`; bash in a temp dir, `LC_ALL=C`): exit status,
+ * stdout, stderr, the tree after.
+ * GNU's own per-command answers stay theirs (`rm -f ""` 0, `wc` its zero-length check, `cd ""`
+ * `null directory`, `mv f ""` reading the destination as `.`). Root-operand `rm` rows pin GNU's
+ * coreutils 9.4 output measured inside an isolated `unshare -Urm` pure tmpfs chroot so neither host
+ * nor CI ever runs recursive `rm` against `/`. Cells rifty answers otherwise are declared with
+ * rifty's row and the reason: pinned both ways, a fix reds its row.
  *
  *   /t/d/g "g"  /t/f "f"  /t/l -> f
  */
@@ -29,6 +31,7 @@ import type { VfsMutationIntent } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
+import { gnuRecorded } from './_gnu-recorded.ts';
 
 const CELLS = [
   'rm ""',
@@ -110,6 +113,18 @@ const CELLS = [
   'basename -a "" f',
   'dirname ""',
   'cd "" && pwd',
+  'cd -- "" && pwd',
+  'cd -P "" && pwd',
+  'cd -L "" && pwd',
+  'cd "$UNSET" && pwd',
+  'cd ""; echo "$? $PWD ${OLDPWD-unset}"',
+  'cd d; cd ""; echo "$? $PWD $OLDPWD"',
+  'cd "" d; echo "$? $PWD"',
+  'HOME=; cd; echo "$? $PWD"',
+  // dash's `cd ""` stays put and sets OLDPWD.
+  `sh -c 'cd ""; echo "$? $PWD \${OLDPWD-unset}"'`,
+  `sh -c 'cd d; cd ""; echo "$? $PWD $OLDPWD"'`,
+  `sh -c 'cd -- "" && pwd'`,
   'echo x > ""',
   'echo x >> ""',
   'cat < ""',
@@ -308,6 +323,11 @@ function dump(
   return out.join(' ');
 }
 
+/** Reference rows, live or recorded (`_gnu-recorded.ts`). */
+const reference = gnuRecorded<Row>('empty-operand');
+const gnuRow = (command: string, initGit = false): Row =>
+  reference.row(command, () => linux(command, initGit), initGit ? 'repo' : '');
+
 function linux(command: string, initGit = false): Row {
   const outer = mkdtempSync(join(tmpdir(), 'empty-operand-'));
   const dir = join(outer, 't');
@@ -434,10 +454,10 @@ async function rifty(
   };
 }
 
-describe('the empty operand names nothing: rifty sh as GNU bash/coreutils, or declared', () => {
+describe(`the empty operand names nothing: rifty sh as GNU ${reference.named}, or declared`, () => {
   for (const command of CELLS) {
     it(command, async () => {
-      const gnu = linux(command);
+      const gnu = gnuRow(command);
       const row = await rifty(command);
       const pin = DECLARED[command];
       if (pin === undefined) {
@@ -451,17 +471,17 @@ describe('the empty operand names nothing: rifty sh as GNU bash/coreutils, or de
   }
 });
 
-describe('git empty pathspec and path operands: rifty git as live GNU git', () => {
+describe('git empty pathspec and path operands: rifty git as git 2.53 (live or recorded)', () => {
   for (const command of GIT_REPO_CELLS) {
     it(command, async () => {
-      const gnu = linux(command, true);
+      const gnu = gnuRow(command, true);
       const row = await rifty(command, { initGit: true });
       expect(row).toEqual(gnu);
     });
   }
 
   it('git init --template "" still accepts an empty option value (matches GNU exit 0)', async () => {
-    const gnu = linux('git init --template ""', true);
+    const gnu = gnuRow('git init --template ""', true);
     expect(gnu.exit).toBe(0);
     const seen: VfsMutationIntent[] = [];
     const row = await rifty('git init --template ""', {

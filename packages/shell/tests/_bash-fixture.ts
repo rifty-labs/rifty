@@ -29,7 +29,6 @@ export const bashCases = bash.cases;
 const GAPS: Readonly<Record<string, string>> = {
   'compound-select': 'shell.compound-command',
   'compound-time': 'shell.compound-command',
-  'compound-double-bracket': 'shell.compound-command',
   'fd-read-write': 'shell.fd-redirect',
   'gap-move-fd': 'shell.fd-redirect',
   'gap-parameter-indirect': 'shell.parameter-expansion',

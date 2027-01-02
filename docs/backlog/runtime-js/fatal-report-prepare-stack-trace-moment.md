@@ -22,6 +22,9 @@ the round; the cells left (each pinned exactly; `main` the same in all but the t
 | the same | top-level throw, an `'exit'` listener's throw, `-e` | 1, `Error: boom]` | 1, `[Error: boom]` |
 | `throw` | a rejection, both lanes | 1, the report | 1, the host's «cannot be copied» report |
 
+Kernel Worker too (parity runner `node-cli-eval`, main `4622f9a03d`, 2027-01-01): `-e` with
+`Error.prepareStackTrace=()=>{process.exitCode=9;return "PS"}` and a throw in a microtask, a tick or a timer → Node 9, rifty 1.
+
 `process.exit(6)` in the hook is Node's since 2026-12-26 (ADR-0445): status 6, no report.
 
 Cause of rows 1–2 read, not proven: something formats the stack before `beginFatal` (`process-lifecycle-events.ts`) writes 1 —
