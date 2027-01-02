@@ -4,7 +4,7 @@ import {
   instantiateAsyncGraph,
   instantiateSyncGraph,
 } from './esm-job-evaluation.ts';
-import { linkPreparedGraph, predeclareLinkedExports } from './esm-job-linker.ts';
+import { linkPreparedGraph } from './esm-job-linker.ts';
 import { type OnResolved, finishPreparation } from './esm-job-preparation.ts';
 import {
   createEsmJob,
@@ -13,7 +13,6 @@ import {
   hasEsmJob,
   isActivelyEvaluating,
   observeAsyncJob,
-  rebuildExports,
   releaseAsyncGraph,
   requireAsyncModuleError,
   requireCycleError,
@@ -64,8 +63,6 @@ function preparationSucceeded(job: EsmJob, deps: EsmLoaderDeps, prepared: Prepar
     preparationFailed(job, deps, prepared.unresolved.error);
     return;
   }
-  predeclareLinkedExports(job);
-  rebuildExports(job.record);
   job.phase = 'prepared';
   settlePreparationSuccess(job);
 }
@@ -198,8 +195,6 @@ function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): v
     const prepared = finishPreparation(job.resolved, deps, 'sync', onResolved);
     job.prepared = prepared;
     if (!prepared.unresolved) {
-      predeclareLinkedExports(job);
-      rebuildExports(job.record);
       job.phase = 'prepared';
       settlePreparationSuccess(job);
     }
