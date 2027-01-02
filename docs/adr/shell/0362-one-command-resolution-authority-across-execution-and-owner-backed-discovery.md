@@ -106,5 +106,5 @@ existing completion sequence remains the sole stale-edit guard.
   have a third, `locate`: by the file's execute bit (the VFS has one since ADR-0596), as debianutils `which`,
   dash and bash, not by what a start finds — a file without its bit runs (bar a bash script) and `which` does not
   name it; one whose interpreter is absent is named and does not start. From a file whose mode the store does not
-  keep (`FsStat.modeKept: false`) on they answer as `resolve`; where that finds nothing that starts, bash's `command -v` keeps the first
-  file before it.
+  keep (`FsStat.modeKept: false`) on they answer by execution's search; where that finds on `PATH` nothing or a
+  bash script without its bit, bash's `command -v` names the first file before it, if no directory of the name came first.

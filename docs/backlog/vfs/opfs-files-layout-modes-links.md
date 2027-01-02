@@ -26,18 +26,26 @@ by the per-file layout): `vfs/opfs-mtime-atime-cross-reload-persistence`.
 
 Declared with that field (B39, review of #2330): one `PATH` with files of both kinds, which only an embedder's own
 `FsSync` over this layout and memory can have; no rifty host does. From the first file with
-`modeKept: false` on the search is a start's (`CommandResolver.locate`), which reads no bit but a bash
-script's, so `which` and `command -v` may name a later file without its bit, or one that does not start,
-where bash 5.3.9's `command -v` names the first file and `which` and dash none. Measured, every `x` 0o644,
-`b/x` the one not kept (main names `a/x` in each, but in the last the nearer `.bin/x`):
+`modeKept: false` on the search is a start's (`CommandResolver.locate`), which reads the bit of a bash
+script only (in `bash -c` of a file with an absent interpreter too), so `which` and `command -v` may name
+another file than the real tools, or none. Measured:
+main names `a/x`, a node file, in each (in the last row the nearer `.bin/x`); 0o644 but where said, `b/x` the one not
+kept, "real" by the modes as they stand, `command -v` of bash 5.3.9 / `which` and dash:
 
-- `PATH=a:b:c`, `b/x` a bash script: `c/x` in every shell; an absent interpreter: the same, in the
-  terminal `b/x`, without `c/x` too.
-- `PATH=dir:a:b`, `dir/x` a directory, `b/x` a bash script: bash's `command -v` `b/x` (bash 5.3.9: none).
-- a `Shell` with `binSh` and no `shName`, `PATH=a:b`, `b/x` a bash script: `command -v` `b/x`.
-- the terminal's upward `.bin`, `x` there a bash script not kept after one kept: the bash script.
+| `PATH` | rifty | real |
+|---|---|---|
+| `a:b`, `b/x` a node file | `b/x` | `a/x` / none |
+| `a:b:c`, `b/x` a bash script | `c/x` | `a/x` / none |
+| `a:b:c`, `b/x` with an absent interpreter | `c/x`, the terminal `b/x` (without `c/x` too) | `a/x` / none |
+| `a:b:c`, `b/x` a node file, `c/x` 0o755 | `b/x` | `c/x` |
+| `a:b:c`, `b/x` a bash script, `c/x` 0o755 with an absent interpreter | `c/x`, sh none | `c/x` |
+| `dir:a:b`, `dir/x` a directory, `b/x` a bash script | bash's `command -v` `b/x`, else none | none |
+| `a:b`, `b/x` a bash script, a `Shell` with `binSh` and no `shName` | `command -v` `b/x` | `a/x` / none |
+| `a`, then the terminal's upward `.bin/x`, not kept | `.bin/x` | `a/x` / none |
+| `a:b`, `b/x` a bash script, then the terminal's upward `.bin/x` 0o755 | `command -v` `a/x`, `which` none | `.bin/x` |
+| a nearer `.bin/x` kept, a farther one a bash script not kept | the farther | the nearer / none |
 
-With two files, `PATH=a:b` and `b/x` a bash script, the rest is as the real tools.
+`a:b` with `b/x` a bash script is as the real tools.
 
 ## Challenge
 

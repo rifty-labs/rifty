@@ -1,9 +1,10 @@
 /**
  * `FsStat.modeKept` (B39) reaches `which` and `command -v` through every `FsSync` wrapper: over the
  * OPFS per-file layout after a reload (a launcher reads 0o644) they search as a start does, as before
- * B39. A new implementation of `FsSync` in the sources (its own `openFileSync`, or a subclass of a
- * store) is not in the list below: put it there, with its view. Not seen: an object that defines no
- * `openFileSync` of its own (a spread, `Object.create`, a `Proxy`).
+ * B39. A new implementation of `FsSync` in the sources (a class or an object with a member
+ * `openFileSync`, or a class that extends a `…FsSync`) is not in the list below: put it there, with its
+ * view. Not seen: an object without that member (a spread, `Object.create`, a `Proxy`) or given it by
+ * assignment, a class that extends one under another name.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,6 +25,7 @@ import {
   mirrorReads,
   resetSyncMirror,
 } from '@riftydev/vfs/internal';
+import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGuestLayout } from './guest-layout.ts';
 import { createInstallClaimFs } from './install-claim-fs.ts';
@@ -106,9 +108,27 @@ const MIRROR: typeof IMPLEMENTATIONS = {
   ],
 };
 const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-/** Source files with what `having` matches, and how often. */
-function sources(having: RegExp): [file: string, count: number][] {
-  const found: [string, number][] = [];
+/** The implementations of `FsSync` in a source text, however they are written. */
+function implementations(text: string): number {
+  let count = 0;
+  const own = ({ name }: ts.ClassElement | ts.ObjectLiteralElementLike) =>
+    name !== undefined &&
+    (ts.isIdentifier(name) || ts.isStringLiteral(name)) &&
+    name.text === 'openFileSync';
+  const visit = (node: ts.Node): void => {
+    if (ts.isObjectLiteralExpression(node) && node.properties.some(own)) count++;
+    if (ts.isClassLike(node)) {
+      const parents = node.heritageClauses?.find((of) => of.token === ts.SyntaxKind.ExtendsKeyword);
+      const parent = parents?.types[0]?.expression;
+      if (node.members.some(own) || /FsSync$/u.test(parent?.getText() ?? '')) count++;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile('source.tsx', text, ts.ScriptTarget.Latest, true));
+  return count;
+}
+function sources(): Record<string, number> {
+  const found: Record<string, number> = {};
   for (const group of ['packages', 'apps'])
     for (const owner of readdirSync(join(ROOT, group))) {
       let names: string[] = [];
@@ -118,8 +138,9 @@ function sources(having: RegExp): [file: string, count: number][] {
       for (const name of names) {
         if (!/\.tsx?$/.test(name) || /\.test\.|\.test-|fixtures\//.test(name)) continue;
         const file = `${group}/${owner}/src/${name}`;
-        const count = readFileSync(join(ROOT, file), 'utf8').match(having)?.length ?? 0;
-        if (count > 0) found.push([file, count]);
+        const text = readFileSync(join(ROOT, file), 'utf8');
+        const count = /openFileSync|FsSync/u.test(text) ? implementations(text) : 0;
+        if (count > 0) found[file] = count;
       }
     }
   return found;
@@ -127,16 +148,28 @@ function sources(having: RegExp): [file: string, count: number][] {
 
 describe('FsStat.modeKept through every FsSync', () => {
   it('each implementation is in the list', () => {
-    // `openFileSync`: required of an `FsSync`, no other type has it; the interface's own ends in `;`.
-    const defines =
-      /(?<![.\w'"])openFileSync\s*(?:[:=,}]|(?:<[^>]*>)?\([^)]*\)\s*(?::\s*[\w.]+\s*)?\{)/gu;
-    const extend =
-      /\bclass(?: \w+(?:<[^>]*>)?)? extends \w*(?:MemoryFs|OpfsFs|LayeredFs|LinkResolvingFs|RpcFs|TerminalFs)Sync\b/gu;
-    const own: Record<string, number> = {};
-    for (const [file, count] of [...sources(defines), ...sources(extend)])
-      own[file] = (own[file] ?? 0) + count;
     const listed = Object.entries(IMPLEMENTATIONS).map(([file, all]) => [file, all.length]);
-    expect(own).toEqual(Object.fromEntries(listed));
+    expect(sources()).toEqual(Object.fromEntries(listed));
+  });
+
+  it.each([
+    ['class A { openFileSync(path) { return f; } }', 1],
+    [
+      'class A { public override openFileSync(path = cwd()): OpenFile | undefined { return f; } }',
+      1,
+    ],
+    ['class A { readonly openFileSync = store.openFileSync.bind(store); }', 1],
+    ['class A\n  extends MemoryFsSync\n  implements B {}', 1],
+    ['const A = class<T extends B<C>> extends vfs.OpfsFsSync {};', 1],
+    ['const a = { ...store, openFileSync }; const b = { openFileSync: (p) => f };', 2],
+    ["class A extends MemoryFsSync { 'openFileSync'(p) { return f; } }", 1],
+    ['interface A extends FsSync { openFileSync: (path: string) => OpenFile }', 0],
+    [
+      'function f<T extends MemoryFsSync>(a: T) { return a.openFileSync(p); } // extends OpfsFsSync',
+      0,
+    ],
+  ])('sees %s: %i', (text, count) => {
+    expect(implementations(text)).toBe(count);
   });
 
   for (const [file, views] of [...Object.entries(IMPLEMENTATIONS), ...Object.entries(MIRROR)])
