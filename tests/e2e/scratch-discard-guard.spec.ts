@@ -257,8 +257,12 @@ test('after a failed reopen Save as project saves the scratch and says it does n
   ).toBeVisible({ timeout: OWNER_TIMEOUT });
   await expect(dialog(page)).toHaveCount(0);
 
+  // The launcher opens by itself once the reopen has failed.
   await page.reload();
-  await waitForProjectIndex(page);
+  await expect(page.locator('.rf-toast', { hasText: 'Project reopen failed' })).toBeVisible({
+    timeout: OWNER_TIMEOUT,
+  });
+  await expect(launcher(page)).toBeVisible();
   await showProjects(page);
   await expect(page.locator('.rf-pcard', { hasText: 'Solo' })).toHaveCount(1);
   await expect(scratchRow(page)).toHaveCount(0);
