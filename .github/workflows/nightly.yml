@@ -12,9 +12,11 @@ on:
 permissions:
   contents: read
 
-env: # registry live lanes (no effect on isolate-host-edges)
+env:
+  # registry live lanes (no effect on isolate-host-edges)
   RIFTY_REGISTRY: live
   RIFTY_NIGHTLY: '1'
+  FC_FONTATIONS: '1' # Chromium start-up env race (#2328): as ci.yml
 
 jobs:
   # README §API's measured edges (memoryLimitMb floor, a request line's cost Q, overshoot S, zlib cost) are approximate:
