@@ -34,6 +34,7 @@ const HEAVY_SPECS = [
   '**/ts-language-service.spec.ts',
   '**/project-management.spec.ts',
   '**/project-switch.spec.ts',
+  '**/scratch-discard-guard.spec.ts',
   '**/fullstack-demo.spec.ts',
   '**/npm-lock-replay.spec.ts',
   // The "Real npm project" tile is a from-scratch React install (71 packages)

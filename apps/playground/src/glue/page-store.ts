@@ -36,6 +36,8 @@ export interface SwitchDialog {
   readonly kind: 'switch';
   readonly pendingStarter?: string;
   readonly pendingId?: string;
+  /** Deep link's `lock=` for `pendingStarter`. */
+  readonly lock?: string;
 }
 /** Confirm-wipe-all-browser-state prompt (Projects tab · Reset sandbox). */
 export interface ResetSandboxDialog {
