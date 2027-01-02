@@ -1,5 +1,5 @@
 /** Combinations of npm's settings: each source of a registry and of a key with each other one. */
-import { requests } from './registry.ts';
+import { type With, requests } from './registry.ts';
 
 /** `<project>`, `<home>`, `<usr>` in any text are the directories of whoever runs it. */
 export interface Row {
@@ -15,6 +15,8 @@ export interface Row {
   readonly fromScratch?: boolean;
   /** node_modules was written an hour ago. */
   readonly isOld?: boolean;
+  /** What else the project has; its reading tells what is left in node_modules. */
+  readonly with?: With;
 }
 type Part = Partial<Omit<Row, 'files'>> & { readonly files?: Readonly<Record<string, string>> };
 type Axis = Readonly<Record<string, Part>>;
@@ -378,6 +380,30 @@ const WORDS = product('words', { args: [] }, [
   { '-': {}, 'project registry': file(PROJECT, 'registry=https://project.test/') },
 ]);
 
+/** npm's settings of what an install does, from each source, over what they act on. */
+const SOURCES = (line: string, variable: string, flag: string): Axis => ({
+  '-': {},
+  project: file(PROJECT, line),
+  user: file(USER, line),
+  global: file(GLOBAL, line),
+  env: { env: { [variable]: line.split('=')[1]! } },
+  cli: { args: [flag] },
+});
+const SCRIPTED = product('ignore-scripts', {}, [
+  {
+    'a script': { with: 'a script' },
+    'an optional script': { with: 'an optional script' },
+    'a script of its own': { with: 'a script of its own' },
+  },
+  SOURCES('ignore-scripts=true', 'npm_config_ignore_scripts', '--ignore-scripts'),
+]);
+const OMITTED = product('omit', { with: 'development' }, [
+  {
+    ...SOURCES('omit=dev', 'npm_config_omit', '--omit=dev'),
+    'production in the project': file(PROJECT, 'production=true'),
+  },
+]);
+
 export const ROWS: Readonly<Record<string, Row>> = Object.fromEntries([
   ...COMMON,
   ...SCOPED,
@@ -392,4 +418,6 @@ export const ROWS: Readonly<Record<string, Row>> = Object.fromEntries([
   ...OPTIONAL,
   ...WRONG,
   ...WORDS,
+  ...SCRIPTED,
+  ...OMITTED,
 ]);

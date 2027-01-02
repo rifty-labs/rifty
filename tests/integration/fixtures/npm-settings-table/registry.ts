@@ -8,7 +8,9 @@ import {
   padToBlock,
 } from '../../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 
-const NAMES = ['@acme/scoped', 'plain'];
+const NAMES = ['@acme/scoped', 'plain', 'scripted'];
+/** Its install script leaves `ran` in the project. */
+const SCRIPTED = { postinstall: 'echo ran > "$INIT_CWD/ran"' };
 /** `optional`: the project can do without the scoped one. */
 export function requests(optional = false) {
   const [scoped, plain] = NAMES.map((name) => ({ [name]: '1.0.0' }));
@@ -16,12 +18,29 @@ export function requests(optional = false) {
     ? { dependencies: plain, optionalDependencies: scoped }
     : { dependencies: { ...scoped, ...plain } };
 }
-export const manifestOf = ({ optional }: { readonly optional?: boolean }) =>
-  `${JSON.stringify({ name: 'app', version: '1.0.0', ...requests(optional) })}\n`;
+/** What else the project has: a script somewhere, or `plain` for development alone. */
+export type With = 'a script' | 'an optional script' | 'a script of its own' | 'development';
+export function manifestOf({
+  optional,
+  with: more,
+}: { readonly optional?: boolean; readonly with?: With }) {
+  const { dependencies, ...rest } = requests(optional) as { dependencies: Record<string, string> };
+  const fields: Record<string, object> = { dependencies, ...rest };
+  if (more === 'a script') fields.dependencies = { ...dependencies, scripted: '1.0.0' };
+  if (more === 'an optional script') fields.optionalDependencies = { scripted: '1.0.0' };
+  if (more === 'a script of its own') fields.scripts = { postinstall: 'echo ran > ran' };
+  if (more === 'development') {
+    const { plain, ...others } = dependencies;
+    fields.dependencies = others;
+    fields.devDependencies = { plain: plain! };
+  }
+  return `${JSON.stringify({ name: 'app', version: '1.0.0', ...fields })}\n`;
+}
 
 const tarballs = new Map<string, Uint8Array>();
 for (const name of NAMES) {
-  const body = new TextEncoder().encode(JSON.stringify({ name, version: '1.0.0' }));
+  const scripts = name === 'scripted' ? { scripts: SCRIPTED } : {};
+  const body = new TextEncoder().encode(JSON.stringify({ name, version: '1.0.0', ...scripts }));
   const header = buildHeader('package/package.json', body.length);
   tarballs.set(name, await gzip(concat(header, padToBlock(body), TAR_TRAILER)));
 }
@@ -37,7 +56,8 @@ export function answer(address: string): Uint8Array | string | null {
   const file = `${name}/-/${name.split('/').at(-1)}-1.0.0.tgz`;
   const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
   const dist = { tarball: `${url.origin}${path.slice(0, -name.length)}${file}`, integrity };
-  const versions = { '1.0.0': { name, version: '1.0.0', dist } };
+  const scripts = name === 'scripted' ? { scripts: SCRIPTED } : {};
+  const versions = { '1.0.0': { name, version: '1.0.0', ...scripts, dist } };
   return JSON.stringify({ name, 'dist-tags': { latest: '1.0.0' }, versions });
 }
 
@@ -48,13 +68,22 @@ export interface Reading {
   readonly lock: readonly string[];
   /** npm's code; of rifty, its words. */
   readonly error?: string;
+  /** Of a row `with` more: the packages in node_modules, and `ran` where a script ran. */
+  readonly left?: readonly string[];
 }
+
+/** `names`: what is in node_modules; `ran`: whether the project has the file a script leaves. */
+export const leftOf = (names: readonly string[], ran: boolean): readonly string[] => [
+  ...names.filter((name) => !name.startsWith('.')).sort(),
+  ...(ran ? ['ran'] : []),
+];
 
 export function reading(
   asked: readonly string[],
   output: string,
   lock: string | null,
   error: string | undefined,
+  left?: readonly string[],
 ): Reading {
   const packages = Object.values(JSON.parse(lock ?? '{}').packages ?? {}) as {
     resolved?: string;
@@ -64,5 +93,6 @@ export function reading(
     said: output.split('\n').filter((line) => line.startsWith('npm warn')),
     lock: packages.flatMap(({ resolved }) => resolved ?? []),
     ...(error !== undefined && { error }),
+    ...(left !== undefined && { left }),
   };
 }
