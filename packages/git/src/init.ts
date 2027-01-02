@@ -1,6 +1,5 @@
 /** `git init`: a new repository, or the one that is there once more. */
-import { dirname } from '@riftydev/vfs';
-import { joinPath } from '@riftydev/vfs/internal';
+import { dirname, joinPath } from '@riftydev/vfs/internal';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { getSwitch, setSettings } from './repo-config.ts';

@@ -4,7 +4,8 @@ import {
   isGitNotFound,
   requireSupportedStatusEntries,
 } from '@riftydev/git';
-import { type FsSync, VfsError } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import { projectGit, projectHome } from './project-git.ts';
 
 const INITIAL_COMMIT_MESSAGE = 'Initial commit';
