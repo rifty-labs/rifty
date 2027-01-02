@@ -109,7 +109,7 @@ const MIRROR: typeof IMPLEMENTATIONS = {
 };
 const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 /** The implementations of `FsSync` in a source text, however they are written. */
-function implementations(text: string): number {
+function implementations(text: string, file = 'source.ts'): number {
   let count = 0;
   const own = ({ name }: ts.ClassElement | ts.ObjectLiteralElementLike) =>
     name !== undefined &&
@@ -124,7 +124,7 @@ function implementations(text: string): number {
     }
     ts.forEachChild(node, visit);
   };
-  visit(ts.createSourceFile('source.tsx', text, ts.ScriptTarget.Latest, true));
+  visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
   return count;
 }
 function sources(): Record<string, number> {
@@ -139,7 +139,7 @@ function sources(): Record<string, number> {
         if (!/\.tsx?$/.test(name) || /\.test\.|\.test-|fixtures\//.test(name)) continue;
         const file = `${group}/${owner}/src/${name}`;
         const text = readFileSync(join(ROOT, file), 'utf8');
-        const count = /openFileSync|FsSync/u.test(text) ? implementations(text) : 0;
+        const count = /openFileSync|FsSync/u.test(text) ? implementations(text, file) : 0;
         if (count > 0) found[file] = count;
       }
     }
@@ -163,6 +163,7 @@ describe('FsStat.modeKept through every FsSync', () => {
     ['const A = class<T extends B<C>> extends vfs.OpfsFsSync {};', 1],
     ['const a = { ...store, openFileSync }; const b = { openFileSync: (p) => f };', 2],
     ["class A extends MemoryFsSync { 'openFileSync'(p) { return f; } }", 1],
+    ['const id = <T>(a: T): T => a; class A extends MemoryFsSync {}', 1], // not JSX
     ['interface A extends FsSync { openFileSync: (path: string) => OpenFile }', 0],
     [
       'function f<T extends MemoryFsSync>(a: T) { return a.openFileSync(p); } // extends OpfsFsSync',

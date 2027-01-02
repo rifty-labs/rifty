@@ -30,7 +30,8 @@ Declared with that field (B39, review of #2330): one `PATH` with files of both k
 script only (in `bash -c` of a file with an absent interpreter too), so `which` and `command -v` may name
 another file than the real tools, or none. Measured:
 main names `a/x`, a node file, in each (in the last row the nearer `.bin/x`); 0o644 but where said, `b/x` the one not
-kept, "real" by the modes as they stand, `command -v` of bash 5.3.9 / `which` and dash:
+kept, "real" by the modes as they stand, the upward `.bin` as last `PATH` entries, `command -v` of bash 5.3.9 /
+`which` and dash:
 
 | `PATH` | rifty | real |
 |---|---|---|
