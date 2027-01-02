@@ -14,13 +14,29 @@ import { isSegmentContained } from './project-seed-paths.ts';
 import { lstatOrNull } from './vfs-entries.ts';
 import type { WorkspaceArchiveFs } from './workspace-archive.ts';
 
-/** `node_modules` holds anything but rifty's install record. Not a directory, or unreadable: the
- * user's, as it stands (ADR-0635, Corrections 2027-01-02). */
-export function hasDependencyTree(fsSync: FsSync, root: string): boolean {
+/** `node_modules` holds anything but rifty's install record and the definition's own files
+ * (`seedFiles`), which an open puts there before packages. Not a directory, or unreadable: the user's,
+ * as it stands (ADR-0635, Corrections 2027-01-02). */
+export function hasDependencyTree(
+  fsSync: FsSync,
+  root: string,
+  seedFiles: Readonly<Record<string, unknown>>,
+): boolean {
   const modules = joinPath(root, 'node_modules');
-  if (lstatOrNull(fsSync, modules) === null) return false;
+  const stat = lstatOrNull(fsSync, modules);
+  if (!stat?.isDirectory) return stat !== null;
+  const own = [
+    joinPath(modules, INSTALL_RECORD_NAME),
+    ...Object.keys(seedFiles).map(normalizePath),
+  ];
+  const holdsMore = (dir: string): boolean =>
+    fsSync.readdirSync(dir).some(({ name, isDirectory }) => {
+      const path = joinPath(dir, name);
+      if (own.includes(path)) return false;
+      return !isDirectory || !own.some((file) => file.startsWith(`${path}/`)) || holdsMore(path);
+    });
   try {
-    return fsSync.readdirSync(modules).some(({ name }) => name !== INSTALL_RECORD_NAME);
+    return holdsMore(modules);
   } catch {
     return true;
   }

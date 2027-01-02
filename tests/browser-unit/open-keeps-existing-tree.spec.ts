@@ -221,6 +221,68 @@ for (const [state, call] of Object.entries({
   });
 }
 
+test('a new project whose definition puts a file in node_modules is installed, again after node_modules held that file alone', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const id = name();
+  const open = (call: string) =>
+    page.evaluate(
+      async ({ id, call, LOOK, lock }) => {
+        const load = (url: string) => import(/* @vite-ignore */ url);
+        const { openWorkbench, projects }: typeof import('../../packages/workbench/src/index.ts') =
+          await load('/src/browser-unit/workbench-public-entry.ts');
+        const { workbenchViteHostAssets: assets } = await load(
+          '/src/browser-unit/workbench-vite-host-assets.ts',
+        );
+        const workbench = await openWorkbench({
+          deployment: { ...assets, serviceWorker: { url: '/sw.js', scope: '/' } },
+          packageAcquisition: { registryUrl: '/npm-registry' },
+          storage: { persistence: 'required', namespace: id },
+        });
+        const own = '/node_modules/@acme/types/index.d.ts';
+        const session = await workbench.openProject(
+          projects.vite({
+            id,
+            viteVersion: '7.3.6',
+            files: { '/index.html': '<h1>opened</h1>', [own]: 'export {};\n', ...lock },
+          }),
+        );
+        const typed = async (line: string) => {
+          const terminal = session.terminals.open();
+          let text = '';
+          terminal.attach((chunk) => {
+            text += chunk;
+          });
+          await terminal.run(line).exited;
+          await terminal.close();
+          return text.trim().split('\n').at(-1) ?? '';
+        };
+        const { disposition } = workbench.health.snapshot();
+        const seen = JSON.parse(await typed(LOOK));
+        const acme = await typed('cat node_modules/@acme/types/index.d.ts');
+        await typed(call);
+        await session.close();
+        await workbench.close();
+        return { disposition, picocolors: seen.picocolors, record: seen.record, acme };
+      },
+      { id, call, LOOK, lock: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev') },
+    );
+  const installed = {
+    disposition: 'healthy',
+    picocolors: 'loads',
+    record: 'trusted',
+    acme: 'export {};',
+  };
+  await gotoHarness(page);
+  // As an install of the open that failed leaves it: the definition's file, no package.
+  const alone =
+    'mv node_modules/@acme /tmp/acme && rm -rf node_modules && mkdir node_modules && mv /tmp/acme node_modules/@acme';
+  expect(await open(alone)).toEqual(installed);
+  await gotoHarness(page);
+  expect(await open('true')).toEqual(installed);
+});
+
 test('npm install whose packages storage refused says to run it again; the next open installs nothing', async ({
   page,
 }) => {

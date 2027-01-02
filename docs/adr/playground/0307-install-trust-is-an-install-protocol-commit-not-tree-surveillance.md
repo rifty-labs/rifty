@@ -62,7 +62,7 @@ it is an infidelity, not extra safety.
 
      > Corrected (2027-01-02, owner's decision, ADR-0635 Corrections): at an open over a
      > `node_modules` that stands, a mismatch runs nothing; the claim stays as it is, a miss for
-     > runtime bindings and the installer's record proof. Arrival runs where there is no tree.
+     > runtime bindings. Arrival runs where there is no tree.
 - Writes into `node_modules` by anything that is not the installer protocol —
   guest fs, tools writing temp/cache files, terminal commands, package code at
   run time — neither demote, revoke, nor dirty the claim. The reserved claim

@@ -593,7 +593,8 @@ If the proxy requires a login, supply it again on each command.
 ## Projects whose packages are not restored
 
 `openProject` resolves when the project's files are readable. A `node_modules` that stands
-(anything in it but rifty's install record) stays as it is, as on a machine: the open
+(anything in it but rifty's install record and the definition's own files; a file or a link
+in its place too) stays as it is, as on a machine: the open
 installs nothing, asks no registry and says nothing, whatever `package.json` and the lock
 say now. What they ask for and the tree lacks, a program finds missing (`MODULE_NOT_FOUND`);
 `npm install` in a terminal installs it (owner's decision of 2027-01-02, ADR-0635 Corrections).

@@ -714,11 +714,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         await this.#adapter.switchProject({ type: 'project-switch', from, to: command.to });
         try {
           // What is on disk stays, as on a machine: the user installs (owner's decision, 2027-01-02).
-          if (command.treeStands?.())
-            return (
-              (await this.#trustedProvenance(command.to, command.packageJsonText)) ??
-              keptTreeProvenance(command.to)
-            );
+          if (command.treeStands?.()) return keptTreeProvenance(command.to);
           return await this.#ensure({
             type: 'ensure',
             project: command.to,

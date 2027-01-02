@@ -925,7 +925,7 @@ describe('a saved project whose packages cannot be restored', () => {
     },
   );
 
-  it.each(['open', 'terminal'])(
+  it.each(['an open with no node_modules', 'npm install'])(
     'every dependency removed, %s: an empty tree and lock, though the old lock holds a bin',
     async (surface) => {
       const project = await savedProject();
@@ -934,16 +934,12 @@ describe('a saved project whose packages cannot be restored', () => {
       project.write('/package-lock.json', JSON.stringify(lock));
       project.write('/package.json', '{"private":true}\n');
 
-      const before = project.tree();
-      if (surface === 'open') {
-        // The tree stands: the open leaves it and the lock as they are.
-        expect(await project.open()).toMatchObject({ outcome: 'existing' });
-        await project.state.quiesce();
-        expect(project.tree()).toEqual(before);
-        expect(project.claimsInstall()).toBe(true);
-        return;
+      if (surface === 'npm install')
+        expect((await project.shell.run('npm install')).exitCode).toBe(0);
+      else {
+        bare(project);
+        expect(await project.open()).toMatchObject({ outcome: 'installed', packages: [] });
       }
-      expect((await project.shell.run('npm install')).exitCode).toBe(0);
       await project.state.quiesce();
 
       expect(project.tree()['/node_modules/kleur/package.json']).toBeUndefined();
@@ -952,27 +948,41 @@ describe('a saved project whose packages cannot be restored', () => {
     },
   );
 
-  it('an open installs from a manifest only npm accepts and does not rewrite it', async () => {
+  it('every dependency removed, an open over the old tree: it and the lock stay', async () => {
     const project = await savedProject();
+    project.write('/package.json', '{"private":true}\n');
+    const before = project.tree();
+
+    expect(await project.open()).toMatchObject({ outcome: 'existing' });
+    await project.state.quiesce();
+    expect(project.tree()).toEqual(before);
+  });
+
+  it.each(TREES)('an open, %s, does not rewrite a manifest only npm accepts', async (tree) => {
+    const project = await savedProject();
+    if (tree === 'with no node_modules') bare(project);
     // `""` is npm's "any version"; the session config takes only explicit ranges.
     const anyVersion = '\uFEFF{"name":"saved","dependencies":{"kleur":""}}\n';
     project.write('/package.json', anyVersion);
 
-    expect(await project.open()).toMatchObject({ outcome: 'existing' });
+    expect(await project.open()).toMatchObject({
+      outcome: tree === 'with no node_modules' ? 'installed' : 'existing',
+    });
 
     expect(project.authority.readFileBytesSync(`${ROOT}/package.json`)).toEqual(encode(anyVersion));
     await project.state.quiesce();
     expect(await project.open()).toMatchObject({ outcome: 'existing' });
   });
 
-  it('a later open restores the packages once the cause is gone, and has nobody to notify', async () => {
+  it('with no node_modules, a later open restores the packages once the cause is gone, and has nobody to notify', async () => {
     const project = await savedProject();
+    bare(project);
     project.write('/package.json', manifest({ kleur: '4.1.5', ms: '2.0.0' }));
     project.faults.offline = true;
-    expect(packageRestoreFailure(await project.open())).toBeUndefined();
+    expect(packageRestoreFailure(await project.open())).toBeDefined();
     project.faults.offline = false;
 
-    expect(await project.open()).toMatchObject({ outcome: 'existing' });
+    expect(await project.open()).toMatchObject({ outcome: 'installed' });
 
     expect(project.claimsInstall()).toBe(true);
     // The session it would tell is closed: telling it failed the install (ClosedHandleError).
@@ -982,7 +992,8 @@ describe('a saved project whose packages cannot be restored', () => {
   it('npm install without a package.json restores nothing and does not clear the notice', async () => {
     const project = await savedProject();
     project.authority.rmSync(`${ROOT}/package.json`, { force: true });
-    await project.open();
+    bare(project); // over a tree that stands the open gives no notice
+    expect(packageRestoreFailure(await project.open())).toBeDefined();
 
     expect((await project.shell.run('npm install')).stdout).toContain('no dependencies to install');
 
@@ -1035,18 +1046,23 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.tree()).toHaveProperty(['/node_modules/kleur/index.js']);
   });
 
-  it('an open over a tree its install record vouches for counts its packages', async () => {
+  it('an install record that holds, npm’s record of the tree not JSON: the open says nothing', async () => {
     const project = await savedProject();
-    expect(await project.open()).toMatchObject({ outcome: 'existing', packages: 1 });
+    project.write('/node_modules/.package-lock.json', 'damaged');
+    const before = project.tree();
+
+    expect(packageRestoreFailure(await project.open())).toBeUndefined();
+    expect(project.tree()).toEqual(before);
   });
 
-  it.each(['a file', 'a link to nowhere'])(
+  it.each(['a file', 'a link to nowhere', 'a link to an empty directory'])(
     '%s in place of node_modules is the user’s: the open leaves it',
     async (what) => {
       const project = await savedProject();
       bare(project);
       if (what === 'a file') project.write('/node_modules', 'mine\n');
-      else project.authority.symlinkSync('gone', `${ROOT}/node_modules`);
+      else project.authority.symlinkSync('target', `${ROOT}/node_modules`);
+      if (what.endsWith('directory')) project.authority.mkdirSync(`${ROOT}/target`, {});
       const before = project.tree();
 
       const opened = await project.open();

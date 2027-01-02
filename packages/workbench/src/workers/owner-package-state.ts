@@ -119,6 +119,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     config: OwnerPackageConfig,
   ): Readonly<Record<string, string | Uint8Array>> =>
     config.templateNodeModulesFiles ?? config.cfg.seedFiles;
+  const treeStands = (config: OwnerPackageConfig): boolean =>
+    hasDependencyTree(options.fsSync, config.cfg.root, templateNodeModulesFiles(config));
   let configured = options.initial;
   let activeProject = options.initial ? packageProject(options.initial) : null;
   const restore = createPackageRestore(options);
@@ -174,8 +176,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       prevConfig: installPrefetchConfig,
       isStamped: () => {
         // An open leaves a tree that stands and installs nothing (ADR-0635).
-        if (!hasFirstMaterialization(config) && hasDependencyTree(options.fsSync, cfg.root))
-          return true;
+        if (!hasFirstMaterialization(config) && treeStands(config)) return true;
         const checked = stamps.checkSync({
           root: cfg.root,
           slug,
@@ -652,9 +653,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           to: packageProject(config),
           packageJsonText: config.cfg.packageJson,
           replaceTreeOnMiss: true,
-          treeStands: () => hasDependencyTree(options.fsSync, root),
+          treeStands: () => treeStands(config),
           onPromotion: (result) => {
-            notKept = installNotKeptReason(result, root, 'open')?.replaceAll(root, '');
+            notKept = installNotKeptReason(result, root)?.replaceAll(root, '');
           },
         })
         .then((acquired) => {

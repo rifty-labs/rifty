@@ -17,11 +17,3 @@ it.each(REFUSED)('npm install not kept, $reason: names npm install, promises no 
   expect(reason).toContain('run npm install again');
   expect(reason).not.toContain('re-installs');
 });
-
-it.each(REFUSED)("an open's install not kept, $reason", (result) => {
-  // Storage that refused the packages has no tree: there the next open does install.
-  const isTreeLost = /^(guarded-scope-not-durable|flush-failed)$/.test(result.reason);
-  expect(installNotKeptReason(result, '/app', 'open')).toContain(
-    isTreeLost ? 'the next boot re-installs' : 'run npm install again',
-  );
-});

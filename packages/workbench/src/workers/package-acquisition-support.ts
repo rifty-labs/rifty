@@ -11,7 +11,7 @@ export function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** A tree an open left as it stands, with no install record that vouches for it: no count is known. */
+/** A tree an open left as it stands: nothing is read of it, so no count is known. */
 export const keptTreeProvenance = (project: PackageAcquisitionProject): AcquisitionProvenance =>
   Object.freeze({ outcome: 'existing', identity: project.identity, packages: 0 });
 

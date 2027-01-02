@@ -13,16 +13,14 @@ function persistFailureLine(report: PersistFailureReport): string {
 }
 
 /** Why an install that completed is not the next boot's, or undefined when nothing is lost.
- * The authority owns drain gates, epochs, identity, and every stamp write. An open installs only where
- * there is no tree (ADR-0635): storage that refused the packages of `'open'` has none, the next installs. */
+ * The authority owns drain gates, epochs, identity, and every stamp write. The next open
+ * installs only where there is no tree (ADR-0635): none of these promises it. */
 export function installNotKeptReason(
   result: InstallStampPromotionResult,
   root: string,
-  by: 'npm install' | 'open' = 'npm install',
 ): string | undefined {
-  const next = by === 'open' ? 'the next boot re-installs' : 'run npm install again';
   const notDurable = (cause: string): string =>
-    `${cause} — the install works in this session but is NOT durable; skipping the install stamp (${next})`;
+    `${cause} — the install works in this session but is NOT durable; skipping the install stamp (run npm install again)`;
   if (result.status === 'trusted' || result.status === 'stale') return undefined;
   switch (result.reason) {
     case 'guarded-scope-not-durable': {
