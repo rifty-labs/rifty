@@ -10,9 +10,9 @@ code: [packages/runtime-js/src/builtins/fs-fd-sync.ts, packages/runtime-js/src/i
 
 ## Context
 
-Found in the review of PR #1223, for every path. Since 2026-12-29 an open for writing of a path with no link, `.`/`..` or final `/` is
-one `fs.openForWrite` (ADR-0645 correction): `packages/runtime-js/src/ipc/fs-open-for-write.fault.test.ts` puts another guest between any
-two exchanges.
+Found in the review of PR #1223, for every path. Since 2026-12-29 an open for writing of a path with no link, `..` or final `.` or `/`, without
+`O_DIRECTORY`, over a remote store is one `fs.openForWrite` (ADR-0645 correction): `packages/runtime-js/src/ipc/fs-open-for-write.fault.test.ts`
+puts another guest between any two exchanges.
 
 On a path with no link the owner's answer is final, a refusal too. Left, on the separate calls (the look `fs.stat`, with `x` also
 `fs.lstat`; the create `fs.writeChunk`; the open), between which another process can rename a file over the name, rename it away, or
@@ -25,7 +25,7 @@ make it (`wx` succeeds twice):
 
 An `open` with `O_CREAT` that does not write (`O_RDONLY|O_CREAT`), `writeFile` with `wx`, and `copyFile` with `COPYFILE_EXCL`
 are a look and a create too: of two at once both succeed. So are `appendFile` and `writeFile` with `a` of a missing file: the create
-empties what another process appended between (`openSync('a')` does not).
+empties what another process appended between (`openSync('a')` does not when no link is on the path).
 
 ## Acceptance
 

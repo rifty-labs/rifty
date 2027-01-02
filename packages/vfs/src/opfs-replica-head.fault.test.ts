@@ -205,3 +205,50 @@ it('a read that fails on a segment the landed tree has replaced does not ask for
   expect(reopened.fs.readFileBytesSync('/dep')[0]).toBe(1);
   expect([...reopened.fs.readFileBytesSync('/b')]).toEqual([3]);
 });
+
+it('a directory removed after a HEAD that landed beside the damage: the entries are those of the disk', async () => {
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  const disk: Disk = { room: Number.POSITIVE_INFINITY, refused: 0 };
+  const { fs, store } = await mount(files, disk);
+  const names = async (path: string) => (await store.readdir(path)).map(({ name }) => name);
+  const gone = async (...paths: string[]) => {
+    for (const path of paths)
+      await expect(store.stat(path), path).rejects.toMatchObject({ code: 'ENOENT' });
+  };
+  fs.writeFileSync('/dep', new Uint8Array(KB).fill(1));
+  expect((await fs.flush()).total).toBe(0);
+  for (const path of ['/d/e', '/k/e']) fs.mkdirSync(path, { recursive: true });
+  for (const path of ['/d/e/old', '/k/e/x']) fs.writeFileSync(path, Uint8Array.of(2));
+  expect((await fs.flush()).total).toBe(0);
+  disk.bad = `segment-${listed(files)[0]}.bin`;
+  disk.atHead = async () => {
+    disk.atHead = undefined;
+    await expect(store.readFile('/dep')).rejects.toThrow('native-read-denied');
+  };
+  fs.rmSync('/d/e/old');
+  for (const path of ['/d/e/new', '/k/e/y']) fs.writeFileSync(path, Uint8Array.of(3));
+  expect((await fs.flush()).total, 'HEAD landed, the commit was refused').toBeGreaterThan(0);
+  expect(listed(files)).toHaveLength(3);
+  // What HEAD lists, not what it listed before.
+  expect([await names('/d/e'), await names('/k/e')]).toEqual([['new'], ['x', 'y']]);
+
+  // The whole tree anew, then a delete record beside it, by the lists of that tree.
+  fs.rmSync('/d', { recursive: true });
+  expect((await fs.flush()).total).toBe(0);
+  expect(listed(files)).toHaveLength(1);
+  await gone('/d', '/d/e', '/d/e/old', '/d/e/new');
+  expect([await names('/'), await names('/k/e')]).toEqual([
+    ['dep', 'k'],
+    ['x', 'y'],
+  ]);
+  fs.rmSync('/k/e', { recursive: true });
+  expect((await fs.flush()).total).toBe(0);
+  expect(listed(files)).toHaveLength(2);
+  await gone('/k/e', '/k/e/x', '/k/e/y');
+  expect([await names('/'), await names('/k')]).toEqual([['dep', 'k'], []]);
+  fs.closeAll();
+  const reopened = await mount(files, disk);
+  expect(reopened.issue).toBeUndefined();
+  expect(reopened.fs.readdirSync('/').map(({ name }) => name)).toEqual(['dep', 'k']);
+  expect(reopened.fs.readdirSync('/k')).toEqual([]);
+});

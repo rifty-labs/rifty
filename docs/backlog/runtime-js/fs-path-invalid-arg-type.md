@@ -28,4 +28,5 @@ Buffer, or URL` (`fs-path.ts` `pathText` takes only a `URL` instance).
 
 2026-12-29 (review of PR #2102; the probe in `sources`, live Node v24.16.0 Linux; main the same): `openSync` of `{}`, `123`, `null`, `undefined`
 and `readFileSync` of `{}`, `null`, `undefined` → Node `ERR_INVALID_ARG_TYPE`, rifty the code-less `TypeError`. `promises.open` of
-the four gives Node's error already, and `'a\0b'` is equal in all three calls.
+the four gives Node's error already, and `'a\0b'` is equal in all three calls. `readFileSync(123)`, a descriptor to both, differs in the
+call named: Node `EBADF: bad file descriptor, fstat`, rifty `EBADF: bad file descriptor, read`.
