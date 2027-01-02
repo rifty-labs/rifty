@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import type { FsSync } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
@@ -211,6 +212,31 @@ describe('Playground archive v1 finite budgets', () => {
     ]);
     expect(PLAYGROUND_ARCHIVE_V1_LIMITS).toEqual(expected);
     expect(Object.isFrozen(PLAYGROUND_ARCHIVE_V1_LIMITS)).toBe(true);
+  });
+
+  it('round-trips a 16 MiB file at the default limit with Node’s exact base64', () => {
+    const fs = new MemoryFsSync();
+    const bytes = new Uint8Array(16 * MEBIBYTE);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = i & 0xff;
+    write(fs, `${PROJECT_ROOT}/asset.bin`, bytes);
+
+    const json = exportPlaygroundArchiveV1(fs, PROJECT_ROOT);
+    const [file] = preparePlaygroundArchiveV1Import(fs, PROJECT_ROOT, json).decodedFiles();
+    expect(file?.path).toBe('asset.bin');
+    expect(Buffer.compare(file!.bytes, bytes)).toBe(0);
+    expect((JSON.parse(json) as ArchiveV1).files[0]!.content).toBe(
+      Buffer.from(bytes.buffer).toString('base64'),
+    );
+  });
+
+  it('rejects one byte over 16 MiB before decoding even with the same encoded length', () => {
+    const content = Buffer.alloc(16 * MEBIBYTE + 1).toString('base64');
+    const json = archive([{ path: 'asset.bin', encoding: 'base64', content }]);
+    const { codec, decodeCanonicalBase64 } = instrumentedImportCodec();
+    expect(() =>
+      preparePlaygroundArchiveV1Import(new MemoryFsSync(), PROJECT_ROOT, json, undefined, codec),
+    ).toThrow('Playground archive file byte limit exceeded: asset.bin');
+    expect(decodeCanonicalBase64).not.toHaveBeenCalled();
   });
 
   it('accepts export exactly at every budget and counts JSON in UTF-16 code units', () => {
@@ -522,6 +548,18 @@ describe('Playground archive v1 export contract', () => {
 });
 
 describe('Playground archive v1 strict import boundary', () => {
+  it.each(['YR==', 'YWJ=', 'A===', 'AA=A', 'AA\n=', 'AA-_'])(
+    'corrupt-input: rejects %j before decoding even the valid first file',
+    (content) => {
+      const json = archive([file('first'), { path: 'last', encoding: 'base64', content }]);
+      const { codec, decodeCanonicalBase64 } = instrumentedImportCodec();
+      expect(() =>
+        preparePlaygroundArchiveV1Import(new MemoryFsSync(), PROJECT_ROOT, json, undefined, codec),
+      ).toThrow('Playground archive content must be canonical padded base64');
+      expect(decodeCanonicalBase64).not.toHaveBeenCalled();
+    },
+  );
+
   const invalidLastCases: readonly InvalidLastCase[] = [
     {
       name: 'schema',

@@ -1,0 +1,1 @@
+- Playground archives export binary files faster and import files up to the 16 MiB limit without overflowing the stack.

@@ -1,5 +1,6 @@
 import type { FsSync } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { base64ToBytes, bytesToBase64 } from '../../glue/base64.ts';
 import { isInstallStampPath } from '../../glue/install-stamp.ts';
 import type { PlaygroundScratchRecoveryArchive } from '../playground.ts';
 
@@ -118,29 +119,9 @@ function assertProjectRoot(fs: FsSync, root: string, requireExisting: boolean): 
   return root;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let offset = 0; offset < bytes.byteLength; offset += 0x8000) {
-    const end = Math.min(offset + 0x8000, bytes.byteLength);
-    for (let index = offset; index < end; index += 1) {
-      binary += String.fromCharCode(bytes[index] ?? 0);
-    }
-  }
-  return btoa(binary);
-}
-
-function defaultDecodeCanonicalBase64(content: string): Uint8Array {
-  const binary = atob(content);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return bytes;
-}
-
 const DEFAULT_IMPORT_CODEC: PlaygroundArchiveImportCodec = Object.freeze({
   parseJson: (json: string) => JSON.parse(json) as unknown,
-  decodeCanonicalBase64: defaultDecodeCanonicalBase64,
+  decodeCanonicalBase64: base64ToBytes,
 });
 
 function exactKeys(value: object, expected: readonly string[]): boolean {
@@ -216,13 +197,14 @@ function assertNoReservedSegment(segments: readonly string[]): void {
 
 function decodedBase64Size(content: string): number {
   if (content.length === 0) return 0;
+  // A repeated quartet group exhausts V8's regexp stack below the 16 MiB file limit.
+  const padding = content.endsWith('==') ? 2 : content.endsWith('=') ? 1 : 0;
   if (
     content.length % 4 !== 0 ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(content)
+    /[^A-Za-z0-9+/]/.test(content.slice(0, content.length - padding))
   ) {
     throw new TypeError('Playground archive content must be canonical padded base64');
   }
-  const padding = content.endsWith('==') ? 2 : content.endsWith('=') ? 1 : 0;
   if (padding === 2) {
     const value = BASE64_ALPHABET.indexOf(content[content.length - 3] ?? '');
     if (value < 0 || (value & 0b1111) !== 0) {
