@@ -111,8 +111,10 @@ async function project(
           '--fetch-retries=0',
           `--registry=${origin}`,
           `--cache=${join(work, '.cache')}`,
+          `--globalconfig=${join(work, 'no-npmrc')}`,
         ],
-        { cwd, timeout: 30_000 },
+        // No npm setting of the machine: neither `npm_config_*` nor the user's `.npmrc`.
+        { cwd, timeout: 30_000, env: { PATH: process.env.PATH, HOME: work } },
       ).then(
         ({ stdout }) => ({ ok: true, output: stdout }),
         (error: { stderr: string }) => ({ ok: false, output: error.stderr }),
@@ -183,20 +185,23 @@ it.each([false, true])(
 
 // Declared divergence: under `--force` npm asks no platform and installs it; rifty refuses a `cpu`
 // list with neither a WebAssembly target nor a `!` entry as native (ADR-0051).
-it('a required `cpu: [1]` under --force: npm installs it, rifty refuses it as native', async () => {
-  const { npm, rifty } = await project([1], 'dependencies', false);
-  expect(await npm('install', undefined, '--force')).toMatchObject({ ok: true, placed: true });
-  const ours = await rifty(undefined, { npmOptions: { force: true } });
-  expect(ours).toMatchObject({ ok: false, lock: undefined, placed: false });
-  expect((ours as Outcome & { error: { code?: unknown } }).error.code).toBe('ENATIVEUNSUPPORTED');
-});
+it.each([[1], [null], ['x64', 1], [1, 'x64'], [['!x64']]].map((cpu) => [JSON.stringify(cpu), cpu]))(
+  'a required `cpu: %s` under --force: npm installs it, rifty refuses it as native',
+  async (_, cpu) => {
+    const { npm, rifty } = await project(cpu, 'dependencies', false);
+    expect(await npm('install', undefined, '--force')).toMatchObject({ ok: true, placed: true });
+    const ours = await rifty(undefined, { npmOptions: { force: true } });
+    expect(ours).toMatchObject({ ok: false, lock: undefined, placed: false });
+    expect((ours as Outcome & { error: { code?: unknown } }).error.code).toBe('ENATIVEUNSUPPORTED');
+  },
+);
 
-// A `!` entry admits the package (`native-gate-cpu-negation-and-wasm-divergence`), on either side of
-// the non-string one.
-const EXCLUDING = [1, null].flatMap((odd) =>
-  ['!x64', '!wasm32'].flatMap((exclusion) => [
-    [odd, exclusion],
-    [exclusion, odd],
+// A `!` entry admits the package (`native-gate-cpu-negation-and-wasm-divergence`), as a WebAssembly
+// target does, on either side of the non-string one.
+const ADMITTED = [1, null].flatMap((odd) =>
+  ['!x64', '!wasm32', 'wasm32'].flatMap((entry) => [
+    [odd, entry],
+    [entry, odd],
   ]),
 );
 const WAYS = [
@@ -204,11 +209,11 @@ const WAYS = [
   ['transitive', 'dependencies', true],
   ['peer', 'peerDependencies', true],
 ] as const;
-const excluding = EXCLUDING.flatMap((cpu) =>
+const admitted = ADMITTED.flatMap((cpu) =>
   WAYS.map(([way, place, deep]) => [JSON.stringify(cpu), way, cpu, place, deep] as const),
 );
 
-it.each(excluding)(
+it.each(admitted)(
   'a required `cpu: %s` (%s) is installed under --force as npm installs it, and refused without',
   async (_, __, cpu, place, deep) => {
     const { npm, rifty } = await project(cpu, place, deep);

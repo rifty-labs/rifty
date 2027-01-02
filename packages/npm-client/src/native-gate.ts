@@ -5,9 +5,9 @@
  * warning many JS packages use. One predicate, read where the installer refuses
  * a placed package, explains npm's `EBADPLATFORM`, and tells why an optional one
  * is left out, and by the lock-lane prefetch (`tools/registry`, ADR-0586). A
- * non-string entry excludes nothing (npm's `checkList` throws on it; Arborist
- * leaves such an optional package out). Type-only imports: Node loads this file
- * as source in the lane's Vite config.
+ * non-string entry is no `!` exclusion (npm's `checkList` throws when it reaches
+ * one; Arborist leaves such an optional package out). Type-only imports: Node
+ * loads this file as source in the lane's Vite config.
  */
 import type { VersionManifest } from './registry.ts';
 
