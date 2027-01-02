@@ -629,7 +629,10 @@ async function answer(
     head(answer, answer.body !== null);
     unanswered.delete(frame.requestId);
     await exchange.send(answer.body);
+    // All of it is out: the program's end lets go at once, none of its code waits for the ack (#2388).
+    const forget = registerSocketEnd(deliver);
     await exchange.delivered();
+    forget();
   } catch (err) {
     exchange.reset(err);
   } finally {
