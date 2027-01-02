@@ -26,20 +26,12 @@ function appendOwn<T>(list: T[], value: T): void {
 export interface HostTimers {
   readonly setTimeout: typeof globalThis.setTimeout;
   readonly clearTimeout: typeof globalThis.clearTimeout;
-  readonly setImmediate?: (cb: () => void) => unknown;
-  readonly clearImmediate?: (id: unknown) => void;
 }
 
 export function captureHostTimers(): HostTimers {
-  const g = globalThis as typeof globalThis & {
-    setImmediate?: (cb: () => void) => unknown;
-    clearImmediate?: (id: unknown) => void;
-  };
   return {
-    setTimeout: g.setTimeout.bind(g),
-    clearTimeout: g.clearTimeout.bind(g),
-    setImmediate: typeof g.setImmediate === 'function' ? g.setImmediate.bind(g) : undefined,
-    clearImmediate: typeof g.clearImmediate === 'function' ? g.clearImmediate.bind(g) : undefined,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
   };
 }
 
@@ -49,14 +41,10 @@ export function resolveHostTimers(
     readonly hostTimers?: HostTimers;
   },
   fallback: HostTimers,
-  immediateTick = false,
 ): HostTimers {
-  const base = state.hostTimers ?? fallback;
   return {
     setTimeout: state.hostSetTimeout,
-    clearTimeout: base.clearTimeout,
-    setImmediate: immediateTick ? base.setImmediate : undefined,
-    clearImmediate: immediateTick ? base.clearImmediate : undefined,
+    clearTimeout: (state.hostTimers ?? fallback).clearTimeout,
   };
 }
 
@@ -108,7 +96,7 @@ export interface DrainOptions {
   capMs?: number;
   /** Additional caller-owned handles (e.g. listening ports) that keep this realm alive. */
   hasRef?: () => boolean;
-  /** Schedule a check on the MACROTASK queue (seam for tests; defaults to setImmediate / setTimeout 0). */
+  /** Schedule a check on the MACROTASK queue (seam for tests; defaults to host setTimeout 0). */
   scheduleMacrotask?: (cb: () => void) => void;
   /** Monotonic clock (seam for tests; defaults to the machine's). */
   now?: () => number;
@@ -118,8 +106,6 @@ export interface DrainOptions {
   released?: () => boolean;
   /** The launcher drains the same loop after this: that one emits `'beforeExit'`. */
   followed?: true;
-  /** Use load-time `setImmediate` for 0-delay drain turns when available (isolate guest). */
-  immediateTick?: true;
 }
 
 /** A parked drain waiting for loop-state transitions instead of 1ms polling. */
@@ -213,7 +199,6 @@ export interface DrainController {
   readonly wokenInTick: () => boolean;
   readonly wake: () => void;
   readonly scheduleTick: () => void;
-  readonly armCap: (remainingMs: number) => void;
   readonly park: (capRemainingMs?: number) => void;
   readonly settlePump: (capRemainingMs?: number) => void;
   readonly cleanup: () => void;
@@ -231,32 +216,24 @@ export function createDrainController(
   onWakeMaybe: () => void,
   enqueueMicrotask?: (cb: () => void) => void,
 ): DrainController {
-  const {
-    setTimeout: hostSetTimeout,
-    clearTimeout: hostClearTimeout,
-    setImmediate: hostSetImmediate,
-    clearImmediate: hostClearImmediate,
-  } = timers;
+  const { setTimeout: hostSetTimeout, clearTimeout: hostClearTimeout } = timers;
   let active = true;
   let armedKind: ArmedKind = 'none';
   let armedDelay = 0;
-  let armedImmediate = false;
   let pumpDelay = WAIT_PUMP_MIN_MS;
   let pumpCommitQueued = false;
   let pendingCapMs: number | undefined;
   let inTick = false;
   let woken = false;
-  let timerId: unknown;
+  let timerId: ReturnType<typeof globalThis.setTimeout> | undefined;
   const clearTimer = (): void => {
     if (timerId !== undefined) {
       const id = timerId;
       timerId = undefined;
-      if (armedImmediate && hostClearImmediate !== undefined) hostClearImmediate(id);
-      else hostClearTimeout(id as ReturnType<typeof globalThis.setTimeout>);
+      hostClearTimeout(id);
     }
     armedKind = 'none';
     armedDelay = 0;
-    armedImmediate = false;
   };
   const armDelayed = (kind: 'cap' | 'pump', ms: number): void => {
     if (!active || armedKind === 'tick') return;
@@ -265,7 +242,6 @@ export function createDrainController(
     const delay = ceiled > MAX_TIMER_MS ? MAX_TIMER_MS : ceiled > 1 ? ceiled : 1;
     armedKind = kind;
     armedDelay = delay;
-    armedImmediate = false;
     timerId = hostSetTimeout(runTick, delay);
   };
   const commitPark = (capRemainingMs?: number): void => {
@@ -291,7 +267,6 @@ export function createDrainController(
     timerId = undefined;
     armedKind = 'none';
     armedDelay = 0;
-    armedImmediate = false;
     if (!active) return;
     inTick = true;
     woken = false;
@@ -310,13 +285,7 @@ export function createDrainController(
     if (armedKind === 'tick') return;
     clearTimer();
     armedKind = 'tick';
-    if (hostSetImmediate !== undefined) {
-      armedImmediate = true;
-      timerId = hostSetImmediate(runTick);
-    } else {
-      armedImmediate = false;
-      timerId = hostSetTimeout(runTick, 0);
-    }
+    timerId = hostSetTimeout(runTick, 0);
   };
   const wake = (): void => {
     if (!active) return;
@@ -329,6 +298,7 @@ export function createDrainController(
     pumpDelay = WAIT_PUMP_MIN_MS;
     if (inTick || pumpCommitQueued || armedKind === 'tick') return;
     if (armedKind === 'none' || armedDelay > WAIT_PUMP_MIN_MS) {
+      pumpDelay = WAIT_PUMP_MIN_MS * 2;
       armDelayed('pump', WAIT_PUMP_MIN_MS);
     }
   };
@@ -346,9 +316,6 @@ export function createDrainController(
     wokenInTick: () => woken,
     wake,
     scheduleTick,
-    armCap(remainingMs: number): void {
-      armDelayed('cap', remainingMs);
-    },
     park(capRemainingMs?: number): void {
       if (!active || armedKind === 'tick') return;
       if (!hasPlatformTasks(state)) {
@@ -389,7 +356,10 @@ export function createDrainController(
         return;
       }
       if (armedKind === 'pump' && armedDelay > WAIT_PUMP_MIN_MS) {
-        if (capRemainingMs === undefined || capRemainingMs >= WAIT_PUMP_MIN_MS) {
+        if (capRemainingMs !== undefined && capRemainingMs < WAIT_PUMP_MIN_MS) {
+          armDelayed('cap', capRemainingMs);
+        } else {
+          pumpDelay = WAIT_PUMP_MIN_MS * 2;
           armDelayed('pump', WAIT_PUMP_MIN_MS);
         }
       }

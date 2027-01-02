@@ -146,8 +146,9 @@ describe('event-driven awaitDrain parking (observable timer proof)', () => {
     expect(stats.exitCode).toBe(0);
     expect(stats.stdout).toBe('woke\n');
     expect(stats.stderr).toBe('');
-    // Previously ~270–300 bridge.timerStart(id, 1, false) calls; now 1 user timer + <=3 zero-ms drain ticks.
-    expect(stats.oneMsStarts).toBe(0);
+    // Previously ~270–300 bridge.timerStart(id, 1, false) calls; now 1 user timer + <=3 timers-phase drain ticks.
+    expect(stats.zeroStarts).toBe(0);
+    expect(stats.oneMsStarts).toBeLessThanOrEqual(3);
     expect(stats.timerStarts).toBeLessThanOrEqual(6);
   }, 15_000);
 
@@ -160,20 +161,21 @@ describe('event-driven awaitDrain parking (observable timer proof)', () => {
     expect(stats.exitCode).toBe(0);
     expect(stats.stdout).toBe('esm-woke\n');
     expect(stats.stderr).toBe('');
-    // `drainProgramEntry` uses at most 1–2 timers-phase ticks (initial + post-unref), never polling during the 300ms wait.
-    expect(stats.oneMsStarts).toBeLessThanOrEqual(2);
+    // `awaitDrain` runs only initial + post-unref timers-phase ticks, never polling during the 300ms wait.
+    expect(stats.oneMsStarts).toBeLessThanOrEqual(4);
     expect(stats.timerStarts).toBeLessThanOrEqual(10);
   }, 15_000);
 
-  it('a fast sync run settles via 0ms immediate hops with zero 1ms timer hops', async () => {
+  it('a fast sync run settles with only its two timers-phase idle-confirm ticks (no check-phase bypass)', async () => {
     const stats = await measureGuestTimers({
       kind: 'eval',
       code: "console.log('sync')",
     });
     expect(stats.exitCode).toBe(0);
     expect(stats.stdout).toBe('sync\n');
-    expect(stats.oneMsStarts).toBe(0);
-    expect(stats.timerStarts).toBeLessThanOrEqual(3);
+    expect(stats.zeroStarts).toBe(0);
+    expect(stats.oneMsStarts).toBe(2);
+    expect(stats.timerStarts).toBe(2);
   }, 15_000);
 
   it('external Atomics.notify wakes a parked isolate via adaptive pump, then cancels the pump', async () => {
@@ -189,8 +191,8 @@ describe('event-driven awaitDrain parking (observable timer proof)', () => {
           res.value.then((status) => {
             console.log('woke', status);
             clearTimeout(keep);
-            // After waitAsync settles, a subsequent 150ms timer must park with zero pump ticks.
-            setTimeout(() => console.log('after-park'), 150);
+            // After waitAsync settles, a subsequent 300ms timer must park with zero pump ticks.
+            setTimeout(() => console.log('after-park'), 300);
           });
         `,
       },
@@ -206,8 +208,12 @@ describe('event-driven awaitDrain parking (observable timer proof)', () => {
     );
     expect(stats.exitCode).toBe(0);
     expect(stats.stdout).toBe('woke ok\nafter-park\n');
-    // Adaptive backoff 1→2→4→8→16ms over ~50ms + 0 polls during the 150ms follow-up timer = far fewer than 200 ticks.
-    expect(stats.timerStarts).toBeLessThan(25);
+    // Find the 300ms follow-up timer and prove zero pump timers (2..16ms) or polling ticks ran after it.
+    const followUpIdx = stats.delays.indexOf(300);
+    expect(followUpIdx).toBeGreaterThanOrEqual(0);
+    const afterFollowUp = stats.delays.slice(followUpIdx + 1);
+    expect(afterFollowUp.filter((d) => d > 1 && d <= 16)).toEqual([]);
+    expect(afterFollowUp.length).toBeLessThanOrEqual(3);
   }, 4_000);
 });
 
@@ -501,4 +507,52 @@ describe('event-driven drain fault tests in real isolates', () => {
     expect(actual).toEqual({ stdout: oracle.stdout, stderr: oracle.stderr, exitCode: oracle.code });
     expect(actual.stdout).toBe('subtle-32,timer-inner,timer-outer,wait-ok,wasm\n');
   }, 20_000);
+
+  it('failing async WebAssembly.compile keeps drain confirmation on timers phase and surfaces CompileError', async () => {
+    const badWasm =
+      'globalThis.p = WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 99, 0, 0, 0]));';
+    const [oracle, actual, stats] = await Promise.all([
+      nodeEval(badWasm),
+      runCode(badWasm),
+      measureGuestTimers({ kind: 'eval', code: badWasm }),
+    ]);
+    expect(oracle.code).toBe(1);
+    expect(actual.exitCode).toBe(1);
+    expect(actual.stderr).toContain('CompileError');
+    // Drain ticks must stay on timers phase (1ms), never 0ms setImmediate that outruns rejection delivery.
+    expect(stats.zeroStarts).toBe(0);
+    expect(stats.timerStarts).toBeLessThanOrEqual(6);
+  }, 20_000);
+
+  it('caught self-signal (process.kill) racing with setImmediate runs before beforeExit (repeated parity)', async () => {
+    const cases = [
+      `
+        process.on('SIGINT', () => console.log('sig'));
+        setTimeout(() => setImmediate(() => {
+          process.kill(process.pid, 'SIGINT');
+          setImmediate(() => console.log('imm'));
+        }), 5);
+        process.on('beforeExit', () => console.log('be'));
+      `,
+      `
+        process.on('SIGTERM', () => {
+          console.log('sig');
+          process.removeAllListeners('SIGTERM');
+        });
+        process.kill(process.pid, 'SIGTERM');
+        setImmediate(() => console.log('imm'));
+        process.on('beforeExit', () => console.log('be'));
+      `,
+    ];
+    for (const code of cases) {
+      const oracle = await nodeEval(code);
+      expect(oracle.code).toBe(0);
+      expect(oracle.stdout.trim().split('\n').sort()).toEqual(['be', 'imm', 'sig']);
+      for (let i = 0; i < 15; i++) {
+        const actual = await runCode(code);
+        expect(actual.exitCode, `iter ${i}`).toBe(0);
+        expect(actual.stdout.trim().split('\n').sort(), `iter ${i}`).toEqual(['be', 'imm', 'sig']);
+      }
+    }
+  }, 40_000);
 });

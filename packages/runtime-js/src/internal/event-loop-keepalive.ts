@@ -45,10 +45,15 @@ export type { DrainOptions };
 const hostNow = performance.now.bind(performance);
 const moduleHostTimers = captureHostTimers();
 const numberIsFinitePrimordial = Number.isFinite;
+const objectHasOwnPrimordial = Object.hasOwn;
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const reflectApplyPrimordial = Reflect.apply;
+
+function ownOpt<K extends keyof DrainOptions>(opts: DrainOptions, key: K): DrainOptions[K] {
+  return objectHasOwnPrimordial(opts, key) ? opts[key] : undefined;
+}
 
 interface KeepaliveState extends DrainWakeState {
   refCount: number;
@@ -490,30 +495,36 @@ function awaitDrainCore(opts: DrainOptions, onEntry?: (cb: () => void) => void):
     initialState.nodeEvalDrainOwner = nodeEvalDrainLease;
     wakeDrainsImmediate(initialState);
   }
-  const { capMs } = opts;
+  const capMs = ownOpt(opts, 'capMs');
+  const hasRef = ownOpt(opts, 'hasRef');
+  const scheduleMacrotask = ownOpt(opts, 'scheduleMacrotask');
+  const nowOpt = ownOpt(opts, 'now');
+  const entryPending = ownOpt(opts, 'entryPending');
+  const released = ownOpt(opts, 'released');
+  const followed = ownOpt(opts, 'followed');
   const finiteCap = capMs !== undefined && numberIsFinitePrimordial(capMs);
   const schedule =
-    opts.scheduleMacrotask ?? ((cb: () => void) => keepaliveState().hostSetTimeout(cb, 0));
-  const now = opts.now ?? hostNow;
+    scheduleMacrotask ?? ((cb: () => void) => keepaliveState().hostSetTimeout(cb, 0));
+  const now = nowOpt ?? hostNow;
   const canPark =
-    opts.scheduleMacrotask === undefined &&
-    opts.now === undefined &&
-    opts.released === undefined &&
-    (!finiteCap || opts.entryPending === undefined || onEntry !== undefined);
+    scheduleMacrotask === undefined &&
+    nowOpt === undefined &&
+    released === undefined &&
+    (!finiteCap || entryPending === undefined || onEntry !== undefined);
   let start = finiteCap ? now() : 0;
   let { emptied } = initialState;
-  let entryOpen = opts.entryPending !== undefined;
+  let entryOpen = entryPending !== undefined;
   return new PromiseConstructorPrimordial<void>((resolve, reject) => {
     let terminal = false;
     let idleConfirmed = false;
     let beforeExitDue = true;
-    const held = (): boolean => keepaliveState().refCount > 0 || opts.hasRef?.() === true;
+    const held = (): boolean => keepaliveState().refCount > 0 || hasRef?.() === true;
     const loop = new DrainedLoop(initialState, held, schedule);
     const ctrl = createDrainController(
       initialState,
       canPark,
-      resolveHostTimers(initialState, moduleHostTimers, opts.immediateTick === true),
-      opts.scheduleMacrotask,
+      resolveHostTimers(initialState, moduleHostTimers),
+      scheduleMacrotask,
       () => tick(),
       () => {
         try {
@@ -534,9 +545,7 @@ function awaitDrainCore(opts: DrainOptions, onEntry?: (cb: () => void) => void):
             ctrl.wake();
           } else {
             if (isHeld) beforeExitDue = true;
-            ctrl.settlePump(
-              finiteCap && !opts.entryPending?.() ? capMs - (now() - start) : undefined,
-            );
+            ctrl.settlePump(finiteCap && !entryPending?.() ? capMs - (now() - start) : undefined);
           }
         } catch {
           ctrl.wake();
@@ -619,7 +628,7 @@ function awaitDrainCore(opts: DrainOptions, onEntry?: (cb: () => void) => void):
         const state = keepaliveState();
         const taken =
           nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease;
-        if (taken || opts.released?.()) {
+        if (taken || released?.()) {
           terminal = true;
           ctrl.cleanup();
           loop.release();
@@ -644,7 +653,7 @@ function awaitDrainCore(opts: DrainOptions, onEntry?: (cb: () => void) => void):
           // still sees zero refs and no rejection.
           if (idleConfirmed) {
             idleConfirmed = false;
-            if (beforeExitDue && !opts.followed) {
+            if (beforeExitDue && !followed) {
               beforeExitDue = false;
               const alive = (): void => {
                 beforeExitDue = true;
@@ -682,7 +691,7 @@ function awaitDrainCore(opts: DrainOptions, onEntry?: (cb: () => void) => void):
             emptied = state.emptied;
             start = now();
             // An entry ends between two ticks, a synchronous one before the first: the next counts from there.
-            entryOpen = opts.entryPending?.() === true;
+            entryOpen = entryPending?.() === true;
           }
           const elapsed = now() - start;
           if (elapsed > capMs) {

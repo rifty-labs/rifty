@@ -24,7 +24,6 @@ describe('event-driven DrainController parking and adaptive platform-task pump',
   it('parks with zero timers while held and wakes on demand', () => {
     const state: DrainWakeState = {};
     const timeouts: Array<{ id: number; delay: number; cb: () => void; cleared: boolean }> = [];
-    const immediates: Array<{ id: number; cb: () => void; cleared: boolean }> = [];
     let nextId = 1;
     let ticks = 0;
 
@@ -41,15 +40,6 @@ describe('event-driven DrainController parking and adaptive platform-task pump',
           const found = timeouts.find((t) => t.id === id);
           if (found) found.cleared = true;
         }) as typeof globalThis.clearTimeout,
-        setImmediate: (cb: () => void) => {
-          const entry = { id: nextId++, cb, cleared: false };
-          immediates.push(entry);
-          return entry.id;
-        },
-        clearImmediate: (id: unknown) => {
-          const found = immediates.find((t) => t.id === id);
-          if (found) found.cleared = true;
-        },
       },
       undefined,
       () => {
@@ -60,24 +50,23 @@ describe('event-driven DrainController parking and adaptive platform-task pump',
     );
 
     ctrl.scheduleTick();
-    expect(immediates).toHaveLength(1);
-    expect(timeouts).toHaveLength(0);
+    expect(timeouts).toHaveLength(1);
+    expect(timeouts[0]!.delay).toBe(0);
 
     // First tick parks cleanly with zero armed timers.
-    immediates[0]!.cb();
+    timeouts[0]!.cb();
     expect(ticks).toBe(1);
-    expect(timeouts).toHaveLength(0);
-    expect(immediates).toHaveLength(1);
+    expect(timeouts).toHaveLength(1);
     expect(ctrl.isScheduled()).toBe(false);
     expect(ctrl.isCapArmed()).toBe(false);
 
-    // Explicit wake schedules an immediate tick (still zero setTimeout calls).
+    // Explicit wake schedules a 0ms tick.
     ctrl.wake();
-    expect(immediates).toHaveLength(2);
-    expect(timeouts).toHaveLength(0);
+    expect(timeouts).toHaveLength(2);
+    expect(timeouts[1]!.delay).toBe(0);
 
     ctrl.cleanup();
-    expect(immediates[1]!.cleared).toBe(true);
+    expect(timeouts[1]!.cleared).toBe(true);
     expect(state.drains?.size).toBe(0);
   });
 
@@ -104,16 +93,6 @@ describe('event-driven DrainController parking and adaptive platform-task pump',
           const entry = armed.get(id as number);
           if (entry !== undefined) entry.cleared = true;
         }) as typeof globalThis.clearTimeout,
-        setImmediate: (cb: () => void) => {
-          const id = nextId++;
-          latestId = id;
-          armed.set(id, { id, cb, cleared: false });
-          return id;
-        },
-        clearImmediate: (id: unknown) => {
-          const entry = armed.get(id as number);
-          if (entry !== undefined) entry.cleared = true;
-        },
       },
       undefined,
       () => {
@@ -135,12 +114,12 @@ describe('event-driven DrainController parking and adaptive platform-task pump',
     // Atomics.waitAsync (fast = false): 1 → 2 → 4 → 8 → 16 → 16ms
     const doneWait = trackPlatformTaskIn(state, false, enqueue);
     expect(delays).toEqual([1]);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 5; i++) {
       const t = latest();
       expect(t.cleared).toBe(false);
       t.cb();
     }
-    expect(delays).toEqual([1, 1, 2, 4, 8, 16, 16]);
+    expect(delays).toEqual([1, 2, 4, 8, 16, 16]);
 
     // Settling the wait cancels the active pump timer and leaves zero timers armed.
     doneWait();
@@ -153,8 +132,8 @@ describe('event-driven DrainController parking and adaptive platform-task pump',
     delays.length = 0;
     const doneFast = trackPlatformTaskIn(state, true, enqueue);
     expect(delays).toEqual([1]);
-    for (let i = 0; i < 4; i++) latest().cb();
-    expect(delays).toEqual([1, 1, 2, 4, 4]);
+    for (let i = 0; i < 3; i++) latest().cb();
+    expect(delays).toEqual([1, 2, 4, 4]);
 
     doneFast();
     flushMicrotasks();
@@ -332,6 +311,89 @@ describe('event-loop keepalive parking fault tests', () => {
     await hostTurn();
     unref();
     await expect(parkedDrain).resolves.toBeUndefined();
+
+    // 3. Parked real drainProgramEntry with short finite cap: must NOT arm/reject while entry
+    // stays pending, and MUST arm the cap timer once entry completes and reject with cap error.
+    ref();
+    let finishCapped!: () => void;
+    let rejectedEarly = false;
+    const cappedEntry = new Promise<void>((resolve) => {
+      finishCapped = resolve;
+    });
+    const cappedDrain = drainProgramEntry(cappedEntry, { capMs: 1 });
+    cappedDrain.catch(() => {
+      rejectedEarly = true;
+    });
+    await hostTurn();
+    await hostTurn();
+    expect(rejectedEarly).toBe(false);
+    finishCapped();
+    await expect(cappedDrain).rejects.toThrow(/keepalive drain cap \(1ms\)/);
+  });
+
+  it('host-async hold() only tracks a V8 platform task when opted in (not for browser Blob/SubtleCrypto)', async () => {
+    const keepaliveKey = Symbol.for('rifty.runtime-js.event-loop-keepalive.v1');
+    const realmKey = Symbol.for('rifty.realm.v1');
+    const realm = (globalThis as Record<symbol, Record<symbol, { platformFast?: number }>>)[
+      realmKey
+    ]!;
+    const state = realm[keepaliveKey]!;
+
+    let resolveDefault!: () => void;
+    const defaultHeld = hold(
+      new Promise<void>((r) => {
+        resolveDefault = r;
+      }),
+      true,
+    );
+    expect(state.platformFast ?? 0).toBe(0);
+    resolveDefault();
+    await defaultHeld;
+
+    let resolveOptIn!: () => void;
+    const optInHeld = hold(
+      new Promise<void>((r) => {
+        resolveOptIn = r;
+      }),
+      true,
+      undefined,
+      true,
+    );
+    expect(state.platformFast).toBe(1);
+    resolveOptIn();
+    await optInHeld;
+    expect(state.platformFast).toBe(0);
+  });
+
+  it('Object.prototype pollution cannot override DrainOptions on post-guest awaitDrain', async () => {
+    const proto = Object.prototype as Record<string, unknown>;
+    let hijackedSchedule = false;
+    ref();
+    proto.capMs = 0;
+    proto.released = () => true;
+    proto.scheduleMacrotask = (cb: () => void) => {
+      hijackedSchedule = true;
+      setTimeout(cb, 0);
+    };
+    proto.entryPending = () => true;
+    proto.hasRef = () => true;
+    try {
+      let settled = false;
+      const drain = awaitDrain().then(() => {
+        settled = true;
+      });
+      await hostTurn();
+      await hostTurn();
+      expect(hijackedSchedule).toBe(false);
+      expect(settled).toBe(false);
+      unref();
+      await drain;
+      expect(settled).toBe(true);
+    } finally {
+      for (const key of ['capMs', 'released', 'scheduleMacrotask', 'entryPending', 'hasRef']) {
+        Reflect.deleteProperty(proto, key);
+      }
+    }
   });
 
   it('multiple concurrent drains both wake on rejection while parked', async () => {
