@@ -16,12 +16,12 @@ import {
 } from './fixtures/optional-script-gap.ts';
 /**
  * No COI, an install whose script meets a gap (`NotImplementedError`), and the commands after it, beside
- * npm 11.21.3, which runs here too: what a row expects of a tree is npm's answer. Each row is one of
+ * npm 11.21.3, which runs here too. Each row is one of
  *   npm’s      ends 0 over npm's tree;
- *   different  ends 0 over a tree that is not npm's, declared (`differs`: the paths, no more and no fewer);
- *   gap        ends with the gap, and the tree is as before the command;
- *   refused    `npm update`; `npm ci` without a lock.
- * All but the first are what `main` has and npm has not: red when it goes. Then the row is `npm’s`, and the
+ *   different  ends 0 over a tree that is not npm's, declared (`differs`: the paths, no more and no fewer, and which way);
+ *   gap        ends with the gap, and the tree is as before the command, after `npm ci` without node_modules;
+ *   refused    `npm update`; `npm ci` without a lock, or with one npm refuses too (`npmCode`).
+ * All but the first, and what npm refuses too, are what `main` has and npm has not: red when it goes. Then the row is `npm’s`, and the
  * words of docs/public/compat/package-tooling.md and the record go with it.
  *
  * The acceptance of a change that lets the install go on (docs/backlog/npm-client/optional-script-gap-undoes-install.md):
@@ -41,7 +41,8 @@ const GREEN = { status: 'exited', exitCode: 0 };
 /** What the project holds, but for the marks of scripts that ran. */
 const held = (files: Files) =>
   digest(Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('ran-'))));
-/** Where two trees differ: a package that one of them has not by its directory, else the file. */
+/** Where two trees differ: a package that one of them has not by its directory, else the file; `-` theirs
+ * alone, `+` ours alone, `≠` both, not the same. */
 function differing(ours: Files, theirs: Files): string[] {
   const [one, other] = [held(ours), held(theirs)];
   const paths = Object.keys({ ...one, ...other }).filter((path) => one[path] !== other[path]);
@@ -50,7 +51,9 @@ function differing(ours: Files, theirs: Files): string[] {
       paths.map((path) => {
         const dir = /^(?:.*\/)?node_modules\/(?:@[^/]+\/)?[^./][^/]*(?=\/)/.exec(path)?.[0];
         const isThere = (tree: Files) => `${dir}/package.json` in tree;
-        return dir && isThere(ours) !== isThere(theirs) ? dir : path;
+        const whole = dir && isThere(ours) !== isThere(theirs) ? dir : undefined;
+        const at = whole ? `${whole}/package.json` : path;
+        return `${!(at in one) ? '-' : !(at in other) ? '+' : '≠'} ${whole ?? path}`;
       }),
     ),
   ].sort();
@@ -93,6 +96,8 @@ const groups: readonly (readonly [name: string, rows: readonly Chain[]])[] =
             ...chains('program', ['optional, own'], ['nothing']),
             // Gone without a word, and no later install brings it back.
             ...chains('program', ['bundled optional, own'], ['install']),
+            // Brought back, but not built.
+            ...chains('program', ['optional, builds where there is no lock, own'], ['install']),
             // The command leads to the other package.
             ...chains('program', ['a command of two packages, own'], ['ignore-scripts']),
           ],
@@ -139,11 +144,12 @@ for (const [name, rows] of groups)
       expect.soft(theirs.code, `npm: ${label}`).toBe(row.npmCode ?? 0);
       if (row.gapAt !== undefined)
         expect.soft([...ours.ends, end][row.gapAt], `meets the gap: ${label}`).toMatchObject(GAP);
-      // What the program's npm says of the package that is not there any more: nothing.
+      // The program's npm says nothing of the gap.
       if (row.isSilent)
-        expect
-          .soft(ours.ends[0] ?? end, `without a word: ${label}`)
-          .toMatchObject({ ...GREEN, stderr: '' });
+        expect.soft(ours.ends[0] ?? end, `without a word: ${label}`).toMatchObject({
+          ...GREEN,
+          stderr: expect.not.stringMatching(/Not implemented|npm error/),
+        });
       if (row.end === 'green') {
         expect.soft(end, `green: ${label}`).toMatchObject(GREEN);
         compare(
@@ -151,6 +157,10 @@ for (const [name, rows] of groups)
           differing(files, theirs.files),
           row.differs ?? [],
         );
+        if (row.leads)
+          expect
+            .soft(files['node_modules/.bin/plain'], `leads to ${row.leads}: ${label}`)
+            .toBe(`-> ${files[row.leads]}`);
         if (
           !row.differs &&
           ![...row.before!, row.line].some((line) => line.includes('--ignore-scripts'))

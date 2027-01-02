@@ -41,8 +41,9 @@ test('no-COI: a program that replaces Error hides the end of its line, or the ga
   expect.soft(rifty[own.name]!.files.after).toBeUndefined();
 });
 
-// Declared (compat package-tooling.md): the same in a package's install script. The installer takes the gap
-// for the script's failure: the install a gap undoes is not undone, and the line goes on. Red: rifty knows
+// Declared (compat package-tooling.md): the same in the install script of an optional package, the only one
+// with a script. The installer takes the gap for the script's failure: the install is not undone, and the
+// line goes on. Red: rifty knows
 // the gap, and the tree is as before the command.
 test('no-COI: an install script that replaces Error[Symbol.hasInstance] before its gap does not undo the install', async ({
   page,
