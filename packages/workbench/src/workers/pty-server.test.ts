@@ -1099,6 +1099,37 @@ describe('pty-server', () => {
     expect(() => inspectPagePtyFrame({ ...exec, isTTY: true, typedAhead })).toThrow(/typedAhead/u);
   });
 
+  it('output of an earlier line’s job moves the column of the line that reads the keys', async () => {
+    const release = deferred();
+    const out: OwnerToPageFrame[] = [];
+    let print = (_text: string): void => {};
+    const shell = heldShell(() => release.promise);
+    shell.registerCommand('starts-job', (_args, ctx) => {
+      print = (text) => void ctx.stdout.write(text);
+      return Promise.resolve(0);
+    });
+    const server = createPtyServer({ send: (frame) => out.push(frame), makeShell: () => shell });
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const exec = { type: 'pty:exec', sid: 's1', cols: 80, rows: 24, isTTY: true } as const;
+    await server.handleFrame({ ...exec, rid: 'r1', line: 'starts-job', stdinIsTTY: true });
+    const run = server.handleFrame({ ...exec, rid: 'r2', line: 'held', stdinIsTTY: true });
+    await vi.waitFor(() => expect(out.some((f) => 'rid' in f && f.rid === 'r2')).toBe(true));
+    print('JOB_');
+    const data = new TextEncoder().encode('a\tb\x7f\x7f');
+    server.handleFrame({ type: 'pty:stdin', sid: 's1', rid: 'r2', opId: 'in-1', data });
+    release.resolve();
+    await run;
+    const shown = (rid: string) =>
+      out
+        .map((f) =>
+          f.type === 'pty:chunk' && f.rid === rid ? new TextDecoder().decode(f.data) : '',
+        )
+        .join('');
+    expect(shown('r1')).toBe('JOB_');
+    // `JOB_a` is five cells, the tab three more (bash 5.3.9 on a pty: browser `terminal-background-output`).
+    expect(shown('r2')).toBe('a\tb\b \b\b\b\b');
+  });
+
   it('a run gets no terminal stdin unless it opts in: unechoed, unbuffered', async () => {
     // Only the interactive terminal's typed line opts in (ADR-0619); everything else reads a pipe.
     const out: OwnerToPageFrame[] = [];

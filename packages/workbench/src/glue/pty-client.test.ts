@@ -40,12 +40,13 @@ function deliverChunk(
   sid: string,
   rid: string,
   data = 'late',
+  stream: 'stdout' | 'stderr' = 'stdout',
 ): void {
   client.onFrame({
     type: 'pty:chunk',
     sid,
     rid,
-    stream: 'stdout',
+    stream,
     seq: 1,
     data: new TextEncoder().encode(data),
   });
@@ -61,7 +62,7 @@ function startRun(
   client: ReturnType<typeof createPtyClient>,
   sent: PageToOwnerFrame[],
   sid: string,
-  onChunk: (chunk: string) => void = () => {},
+  onChunk: (chunk: string, stream: 'stdout' | 'stderr') => void = () => {},
 ): { readonly frame: ExecFrame; readonly promise: Promise<number> } {
   const promise = client.exec(sid, 'command', { cols: 80, rows: 24, isTTY: true, onChunk });
   const frame = execFrames(sent).at(-1);
@@ -303,7 +304,7 @@ describe('pty-client', () => {
     expect(chunks).toEqual([]);
   });
 
-  it('retires stale output authority when a newer run is admitted', async () => {
+  it("keeps an earlier run's output authority when a newer run is admitted", async () => {
     const { client, sent } = harness();
     const firstChunks: string[] = [];
     const secondChunks: string[] = [];
@@ -318,8 +319,79 @@ describe('pty-client', () => {
     deliverExit(client, second.frame);
     await second.promise;
 
-    expect(firstChunks).toEqual([]);
+    expect(firstChunks).toEqual(['stale']);
     expect(secondChunks).toEqual([]);
+  });
+
+  // `server & kill 0`: the job runs on, the line ends with the refusal of `kill 0` (`pty:exit.error`).
+  it('keeps the output authority of a run whose line failed', async () => {
+    const { client, sent } = harness();
+    const chunks: string[] = [];
+    const run = startRun(client, sent, 's1', (chunk) => chunks.push(chunk));
+    const { sid, rid } = run.frame;
+    client.onFrame({ type: 'pty:run-ready', sid, rid });
+    client.onFrame({
+      type: 'pty:exit',
+      sid,
+      rid,
+      code: 1,
+      exit: { code: 1, signal: null },
+      cwd: '/',
+      env: {},
+      error: 'Not implemented: shell.kill.group',
+    });
+    await expect(run.promise).rejects.toThrow('Not implemented: shell.kill.group');
+    deliverChunk(client, sid, rid, 'job');
+    expect(chunks).toEqual(['job']);
+  });
+
+  it('delivers late output of each admitted run to its own sink, never to another run or session', async () => {
+    const { client, sent } = harness();
+    const chunks: Record<string, string[]> = { first: [], second: [], other: [] };
+    const finished = async (sid: string, name: string) => {
+      const run = startRun(client, sent, sid, (chunk, stream) =>
+        chunks[name]?.push(`${stream}: ${chunk}`),
+      );
+      client.onFrame({ type: 'pty:run-ready', sid: run.frame.sid, rid: run.frame.rid });
+      deliverExit(client, run.frame);
+      await run.promise;
+      return run.frame;
+    };
+    const first = await finished('s1', 'first');
+    const second = await finished('s1', 'second');
+    const other = await finished('s2', 'other');
+
+    deliverChunk(client, 's1', first.rid, 'job of first');
+    deliverChunk(client, 's1', second.rid, 'job of second', 'stderr');
+    deliverChunk(client, 's2', other.rid, 'job of other');
+
+    expect(chunks).toEqual({
+      first: ['stdout: job of first'],
+      second: ['stderr: job of second'],
+      other: ['stdout: job of other'],
+    });
+    // A frame of another session under this rid is a broken owner, not another terminal's output.
+    expectCorrelationMismatch(
+      captureThrown(() => deliverChunk(client, 's2', first.rid, 'misrouted')),
+      'pty:chunk',
+      `s2/${first.rid}`,
+    );
+
+    const closing = client.closeSession('s1');
+    const close = sent.find(
+      (frame): frame is Extract<PageToOwnerFrame, { type: 'pty:close' }> =>
+        frame.type === 'pty:close',
+    )!;
+    client.onFrame({ type: 'pty:close-ack', sid: close.sid, opId: close.opId, ok: true });
+    await closing;
+    deliverChunk(client, 's1', first.rid, 'after close');
+    deliverChunk(client, 's1', second.rid, 'after close');
+    deliverChunk(client, 's2', other.rid, 'still open');
+    expect(chunks).toEqual({
+      first: ['stdout: job of first'],
+      second: ['stderr: job of second'],
+      other: ['stdout: job of other', 'stdout: still open'],
+    });
   });
 
   it.each(['close', 'disconnect'] as const)(

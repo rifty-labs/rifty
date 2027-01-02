@@ -1,0 +1,1 @@
+- Terminal tab: what a program started with `&` prints keeps showing after the next line, as in bash; late output now stays with its run until the terminal closes, not until the next run. The agent's `shell` command gets what live jobs of its terminal print while the command runs.
