@@ -8,9 +8,13 @@ import {
   padToBlock,
 } from '../../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 
-const NAMES = ['@acme/scoped', 'plain', 'scripted'];
-/** Its install script leaves `ran` in the project. */
-const SCRIPTED = { postinstall: 'echo ran > "$INIT_CWD/ran"' };
+const NAMES = ['@acme/scoped', 'plain', 'scripted', 'peered'];
+const FIELDS: Readonly<Record<string, object>> = {
+  // Its install script leaves `ran` in the project.
+  scripted: { scripts: { postinstall: 'echo ran > "$INIT_CWD/ran"' } },
+  // There is no such `plain`.
+  peered: { peerDependencies: { plain: '2.0.0' } },
+};
 /** `optional`: the project can do without the scoped one. */
 export function requests(optional = false) {
   const [scoped, plain] = NAMES.map((name) => ({ [name]: '1.0.0' }));
@@ -18,8 +22,13 @@ export function requests(optional = false) {
     ? { dependencies: plain, optionalDependencies: scoped }
     : { dependencies: { ...scoped, ...plain } };
 }
-/** What else the project has: a script somewhere, or `plain` for development alone. */
-export type With = 'a script' | 'an optional script' | 'a script of its own' | 'development';
+/** What else the project has: a script somewhere, `plain` for development alone, or a package at odds with it. */
+export type With =
+  | 'a script'
+  | 'an optional script'
+  | 'a script of its own'
+  | 'development'
+  | 'a peer conflict';
 export function manifestOf({
   optional,
   with: more,
@@ -27,6 +36,7 @@ export function manifestOf({
   const { dependencies, ...rest } = requests(optional) as { dependencies: Record<string, string> };
   const fields: Record<string, object> = { dependencies, ...rest };
   if (more === 'a script') fields.dependencies = { ...dependencies, scripted: '1.0.0' };
+  if (more === 'a peer conflict') fields.dependencies = { ...dependencies, peered: '1.0.0' };
   if (more === 'an optional script') fields.optionalDependencies = { scripted: '1.0.0' };
   if (more === 'a script of its own') fields.scripts = { postinstall: 'echo ran > ran' };
   if (more === 'development') {
@@ -39,8 +49,8 @@ export function manifestOf({
 
 const tarballs = new Map<string, Uint8Array>();
 for (const name of NAMES) {
-  const scripts = name === 'scripted' ? { scripts: SCRIPTED } : {};
-  const body = new TextEncoder().encode(JSON.stringify({ name, version: '1.0.0', ...scripts }));
+  const manifest = { name, version: '1.0.0', ...FIELDS[name] };
+  const body = new TextEncoder().encode(JSON.stringify(manifest));
   const header = buildHeader('package/package.json', body.length);
   tarballs.set(name, await gzip(concat(header, padToBlock(body), TAR_TRAILER)));
 }
@@ -56,8 +66,7 @@ export function answer(address: string): Uint8Array | string | null {
   const file = `${name}/-/${name.split('/').at(-1)}-1.0.0.tgz`;
   const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
   const dist = { tarball: `${url.origin}${path.slice(0, -name.length)}${file}`, integrity };
-  const scripts = name === 'scripted' ? { scripts: SCRIPTED } : {};
-  const versions = { '1.0.0': { name, version: '1.0.0', ...scripts, dist } };
+  const versions = { '1.0.0': { name, version: '1.0.0', ...FIELDS[name], dist } };
   return JSON.stringify({ name, 'dist-tags': { latest: '1.0.0' }, versions });
 }
 

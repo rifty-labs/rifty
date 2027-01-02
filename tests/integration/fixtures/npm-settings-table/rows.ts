@@ -401,8 +401,16 @@ const OMITTED = product('omit', { with: 'development' }, [
   {
     ...SOURCES('omit=dev', 'npm_config_omit', '--omit=dev'),
     'production in the project': file(PROJECT, 'production=true'),
+    'optional in the project': { ...file(PROJECT, 'omit=optional'), optional: true },
   },
 ]);
+// Without the setting npm's report of the conflict names a file of that run: no reading to keep.
+const { '-': _, ...LEGACY_PEERS } = SOURCES(
+  'legacy-peer-deps=true',
+  'npm_config_legacy_peer_deps',
+  '--legacy-peer-deps',
+);
+const PEERS = product('peers', { with: 'a peer conflict' }, [LEGACY_PEERS]);
 
 export const ROWS: Readonly<Record<string, Row>> = Object.fromEntries([
   ...COMMON,
@@ -420,4 +428,5 @@ export const ROWS: Readonly<Record<string, Row>> = Object.fromEntries([
   ...WORDS,
   ...SCRIPTED,
   ...OMITTED,
+  ...PEERS,
 ]);
