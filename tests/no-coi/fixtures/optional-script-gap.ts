@@ -11,13 +11,16 @@ import type { ToolchainSandbox } from '../../../packages/rifty/src/index.ts';
 import { withRegistry } from '../../browser-unit/fixtures/npm-express/oracle.ts';
 import { type Packages, registryOf } from '../../browser-unit/fixtures/npm-two-installers.ts';
 
-// The script leaves a mark in the project, then constructs a Worker.
+// The script leaves a mark in the project, named by its directory, then constructs a Worker.
 const mark =
-  "require('node:fs').writeFileSync(`${process.env.INIT_CWD}/ran-${process.env.npm_package_name}-${process.env.npm_lifecycle_event}`, '');";
+  "require('node:fs').writeFileSync(`${process.env.INIT_CWD}/ran-${process.cwd().slice(process.env.INIT_CWD.length + 1).replaceAll('/', '+')}-${process.env.npm_lifecycle_event}`, '');";
 /** Node: `ERR_WORKER_INVALID_EXEC_ARGV`, exit 1. */
 const GAP = `${mark}\nnew (require('node:worker_threads').Worker)('./w.js', { execArgv: ['--invalid-option'] });\n`;
 /** Node: the Worker runs, exit 0. */
 export const GAP_NODE_PASSES = `${mark}\nnew (require('node:worker_threads').Worker)('process.exit(0)', { eval: true });\n`;
+/** Of rifty's errors, only an `Error` itself is one: a class that extends it has none. */
+export const DENIES_ERRORS =
+  'Object.defineProperty(Error, Symbol.hasInstance, { configurable: true, value(error) { return this === Error && Error.isError(error); } });';
 /** Node and rifty: exit 0. */
 export const OK = `${mark}\n`;
 
@@ -25,6 +28,12 @@ const scripted = (script: string, event = 'install') => ({
   fields: { scripts: { [event]: 'node run.js' } },
   files: { 'run.js': script },
 });
+/** Writes `built.js` beside itself, unless `path` is there; then a gap Node passes. */
+const builds = (path: string, then = '') =>
+  scripted(
+    `${mark}\nconst fs = require('node:fs');\nif (!fs.existsSync(${path})) {\n  fs.writeFileSync('built.js', 'built');\n  ${then}\n}\n`,
+  );
+const WORKER = "new (require('node:worker_threads').Worker)('process.exit(0)', { eval: true });";
 const asks = (kind: 'dependencies' | 'optionalDependencies', name: string, range = '1.0.0') => ({
   fields: { [kind]: { [name]: range } },
   files: {},
@@ -84,6 +93,22 @@ export const PACKAGES: Packages = {
   // `plain`'s command too; the launcher is `plain`'s, the first by name.
   'zz-command-gap@1.0.0': command(GAP_NODE_PASSES),
   'zz-command-ok@1.0.0': command(OK),
+  'gap-pre@1.0.0': scripted(GAP_NODE_PASSES, 'preinstall'),
+  'gap-post@1.0.0': scripted(GAP_NODE_PASSES, 'postinstall'),
+  'builds@1.0.0': builds("''"),
+  'builds-unlocked@1.0.0': builds('`${process.env.INIT_CWD}/package-lock.json`', WORKER),
+  // `readies`, in a later event (npm runs those of one event at once), writes what it looks for.
+  'builds-unready@1.0.0': builds("'../plain/ready'", WORKER),
+  'readies@1.0.0': scripted(
+    `${mark}\nrequire('node:fs').writeFileSync('../plain/ready', '');\n`,
+    'postinstall',
+  ),
+  'redirects@1.0.0': {
+    fields: { scripts: { install: 'node run.js > "$INIT_CWD/made.txt"' } },
+    files: { 'run.js': `${mark}\nconsole.log('made');\n` },
+  },
+  // Denies what rifty ends the line with (`shell/src/lifecycle-error.ts`).
+  'denies@1.0.0': scripted(`${DENIES_ERRORS}\n${GAP}`),
 };
 
 export interface Row {

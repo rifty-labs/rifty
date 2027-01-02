@@ -14,6 +14,8 @@ const base = { plain: '1.0.0', blank: '1.0.0' };
 const gap = { gap: '1.0.0' };
 const passes = { 'gap-node-passes': '1.0.0' };
 const link = { local: 'file:libs/local' };
+const INNER = ['node_modules/bundles-gap/node_modules/inner'];
+const INNERS = ['node_modules/bundles-gap-too/node_modules/inner', ...INNER];
 
 interface Form {
   readonly asks: Partial<Row>;
@@ -21,18 +23,44 @@ interface Form {
   readonly gaps: string;
   /** What brings the gap in, after an install without one. */
   readonly grow?: string;
-  /** The first `npm install` does not run the script with the gap, a later one does: there is no lock. */
+  /** No row with `npm ci` first. */
+  readonly noLock?: true;
+  /** The first `npm install` does not run the script with the gap, a later one does. The lock it leaves
+   * `npm ci` refuses, npm's own too. */
   readonly late?: true;
-  /** `npm uninstall` of one of two packages with a command takes it from `.bin`, till the next install; rifty
-   * leaves it to the other. */
-  readonly npmDrops?: string;
+  /** A linked directory's script: it runs at every install, after `--ignore-scripts` too. */
+  readonly everyTime?: true;
+  /** After a program's install the next ones meet no gap: npm runs nothing again. */
+  readonly onlyOnce?: true;
+
+  // Declared: where a tree after a command that ends 0 is not npm's.
+  /** A program's install leaves it out, without a word. */
+  readonly out?: readonly string[];
+  /** And what no later command that ends 0 mends, but for `npm uninstall` of it and an empty node_modules. */
+  readonly lasting?: readonly string[];
+  /** Its script made it in npm's first install; here that was undone, and `--ignore-scripts` ran none. */
+  readonly unbuilt?: readonly string[];
+  /** After `npm uninstall` of what had the gap, till the next install. */
+  readonly leftBy?: { readonly paths: readonly string[]; readonly first?: First };
+  /** The version with the gap was undone, the one before stays. */
+  readonly older?: readonly string[];
 }
+const RECORD = 'node_modules/.package-lock.json';
+const at = (...names: string[]) => names.map((name) => `node_modules/${name}`);
 /** `own`: the script meets the gap itself. `after`: another's did, and this one's `node` comes after it. */
-export const FORMS: Readonly<Record<string, Form>> = {
-  'optional, own': { asks: { optionalDependencies: passes }, gaps: 'gap-node-passes' },
+const GATED: Readonly<Record<string, Form>> = {
+  'optional, own': {
+    asks: { optionalDependencies: passes },
+    gaps: 'gap-node-passes',
+    out: at('gap-node-passes'),
+  },
   'optional, own, Node fails too': { asks: { optionalDependencies: gap }, gaps: 'gap' },
   'optional, after': { asks: { optionalDependencies: { ...gap, ok: '1.0.0' } }, gaps: 'gap' },
-  'required, own': { asks: { dependencies: passes }, gaps: 'gap-node-passes' },
+  'required, own': {
+    asks: { dependencies: passes },
+    gaps: 'gap-node-passes',
+    out: ['package-lock.json', ...at('.bin/plain', 'blank', 'gap-node-passes', 'plain')],
+  },
   'required, after': {
     asks: { dependencies: { 'late-ok': '1.0.0' }, optionalDependencies: gap },
     gaps: 'gap',
@@ -40,10 +68,12 @@ export const FORMS: Readonly<Record<string, Form>> = {
   'transitive optional, own': {
     asks: { dependencies: { 'brings-gap': '1.0.0' } },
     gaps: 'brings-gap',
+    out: at('gap-node-passes'),
   },
   'needed by an optional one, own': {
     asks: { optionalDependencies: { 'needs-gap': '1.0.0' } },
     gaps: 'needs-gap',
+    out: at('gap-node-passes', 'needs-gap'),
   },
   'transitive optional, after': {
     asks: { dependencies: { 'brings-ok': '1.0.0' }, optionalDependencies: gap },
@@ -59,19 +89,23 @@ export const FORMS: Readonly<Record<string, Form>> = {
   'two optional, own': {
     asks: { optionalDependencies: { ...gap, ...passes } },
     gaps: 'gap gap-node-passes',
+    out: at('gap-node-passes'),
   },
   'optional, a version with the gap': {
     asks: { optionalDependencies: { grows: '1.0.0' } },
     gaps: 'grows',
     grow: `${INSTALL} grows@2.0.0`,
+    older: at('grows/package.json', 'grows/run.js'),
   },
   'bundled optional, own': {
     asks: { dependencies: { 'bundles-gap': '1.0.0' } },
     gaps: 'bundles-gap',
+    ...{ onlyOnce: true, out: INNER, lasting: INNER },
   },
   'bundled optional, optional owner, own': {
     asks: { optionalDependencies: { 'bundles-gap': '1.0.0' } },
     gaps: 'bundles-gap',
+    ...{ onlyOnce: true, out: INNER, lasting: INNER },
   },
   'bundled optional, after': {
     asks: { dependencies: { 'bundles-ok': '1.0.0' }, optionalDependencies: gap },
@@ -80,6 +114,7 @@ export const FORMS: Readonly<Record<string, Form>> = {
   'bundled required, optional owner, own': {
     asks: { optionalDependencies: { 'bundles-needed-gap': '1.0.0' } },
     gaps: 'bundles-needed-gap',
+    out: at('bundles-needed-gap', 'bundles-needed-gap/node_modules/inner'),
   },
   'bundled required, optional owner, after': {
     asks: { optionalDependencies: { ...gap, 'bundles-needed-ok': '1.0.0' } },
@@ -88,19 +123,24 @@ export const FORMS: Readonly<Record<string, Form>> = {
   'two bundled, own': {
     asks: { dependencies: { 'bundles-gap': '1.0.0', 'bundles-gap-too': '1.0.0' } },
     gaps: 'bundles-gap bundles-gap-too',
+    ...{ onlyOnce: true, out: INNERS, lasting: INNERS },
   },
   'optional, own, and bundled, own': {
     asks: { dependencies: { 'bundles-gap': '1.0.0' }, optionalDependencies: gap },
     gaps: 'bundles-gap gap',
+    ...{ out: INNER, lasting: INNER },
   },
   'bundled, a version with the gap': {
     asks: { dependencies: { 'bundle-grows': '1.0.0' } },
     gaps: 'bundle-grows',
     grow: `${INSTALL} bundle-grows@2.0.0`,
+    older: at('bundle-grows/node_modules/inner/run.js', 'bundle-grows/package.json'),
   },
   'directory, own': {
     asks: { optionalDependencies: link, files: local(GAP_NODE_PASSES) },
     gaps: 'local',
+    everyTime: true,
+    out: at('local'),
   },
   'directory, after': {
     asks: { optionalDependencies: { ...gap, ...link }, files: local(OK) },
@@ -109,6 +149,8 @@ export const FORMS: Readonly<Record<string, Form>> = {
   'optional, own, and directory, own': {
     asks: { optionalDependencies: { ...gap, ...link }, files: local(GAP_NODE_PASSES) },
     gaps: 'gap local',
+    everyTime: true,
+    out: at('local'),
   },
   // The three that closed PR #2279, and what its last review found beside them.
   'a file the project’s script writes': {
@@ -133,7 +175,12 @@ export const FORMS: Readonly<Record<string, Form>> = {
   'a command of two packages, own': {
     asks: { optionalDependencies: { 'zz-command-gap': '1.0.0' } },
     gaps: 'zz-command-gap',
-    npmDrops: 'node_modules/.bin/plain',
+    out: at('zz-command-gap'),
+    // It leads to the other package's; with a script that fails in Node too
+    // (docs/backlog/npm-client/launcher-of-a-failed-optional-claimant.md).
+    lasting: at('.bin/plain'),
+    // Here the uninstall starts from no tree, npm's from one: what it does over one is ADR-0633's.
+    leftBy: { paths: at('.bin/plain') },
   },
   'a command of two packages, after': {
     asks: { optionalDependencies: { ...gap, 'zz-command-ok': '1.0.0' } },
@@ -142,6 +189,8 @@ export const FORMS: Readonly<Record<string, Form>> = {
   'bundled needs one with an archive, own': {
     asks: { dependencies: { 'bundle-needs-gap': '1.0.0' }, lock: 'whole' },
     gaps: 'bundle-needs-gap',
+    out: at('bundle-needs-gap/node_modules/inner', 'gap-node-passes'),
+    lasting: at('bundle-needs-gap/node_modules/inner'),
   },
   'bundled needs one with an archive, after': {
     asks: {
@@ -154,9 +203,83 @@ export const FORMS: Readonly<Record<string, Form>> = {
   'bundled needs one with an archive, own, no lock': {
     asks: { dependencies: { 'bundle-needs-gap': '1.0.0' } },
     gaps: 'bundle-needs-gap',
+    noLock: true,
     late: true,
   },
 };
+
+/** What the last review of PR #2279 had besides: outside the gate, but for the rows the spec names. */
+const MORE: Readonly<Record<string, Form>> = {
+  'optional, own, preinstall': {
+    asks: { optionalDependencies: { 'gap-pre': '1.0.0' } },
+    gaps: 'gap-pre',
+    out: at('gap-pre'),
+  },
+  'optional, own, postinstall': {
+    asks: { optionalDependencies: { 'gap-post': '1.0.0' } },
+    gaps: 'gap-post',
+    out: at('gap-post'),
+  },
+  'required, builds a file': {
+    asks: { dependencies: { builds: '1.0.0' }, optionalDependencies: gap },
+    gaps: 'gap',
+    unbuilt: at('builds/built.js'),
+  },
+  'optional, builds where there is no lock, own': {
+    asks: { optionalDependencies: { 'builds-unlocked': '1.0.0' } },
+    gaps: 'builds-unlocked',
+    noLock: true,
+    onlyOnce: true,
+    out: at('builds-unlocked'),
+    lasting: at('builds-unlocked/built.js'),
+    unbuilt: at('builds-unlocked/built.js'),
+  },
+  'optional, builds where another has not run, own': {
+    asks: {
+      dependencies: { readies: '1.0.0' },
+      optionalDependencies: { 'builds-unready': '1.0.0' },
+    },
+    gaps: 'builds-unready',
+    onlyOnce: true,
+    out: at('builds-unready'),
+    lasting: at('builds-unready/built.js'),
+    unbuilt: at('builds-unready/built.js', 'plain/ready'),
+  },
+  'required, writes a file of the project by a redirect': {
+    asks: {
+      dependencies: { redirects: '1.0.0' },
+      optionalDependencies: gap,
+      files: { 'made.txt': 'made\n' },
+    },
+    gaps: 'gap',
+  },
+  'directory, writes its file by a redirect': {
+    asks: {
+      optionalDependencies: { ...gap, ...link },
+      files: {
+        'libs/local/package.json': `${JSON.stringify({ name: 'local', version: '1.0.0', scripts: { install: 'node x.js > made.txt' } })}\n`,
+        'libs/local/x.js': "console.log('made');\n",
+        'libs/local/made.txt': 'made\n',
+      },
+    },
+    gaps: 'gap',
+  },
+  'a project’s script that does without the package': {
+    asks: {
+      optionalDependencies: passes,
+      scripts: {
+        postinstall:
+          'cat node_modules/gap-node-passes/package.json > /dev/null || echo fallback > node_modules/plain/fallback.js',
+      },
+    },
+    gaps: 'gap-node-passes',
+    out: at('gap-node-passes', 'plain/fallback.js'),
+    lasting: at('plain/fallback.js'),
+    leftBy: { paths: at('plain/fallback.js'), first: 'program' },
+  },
+};
+export const FORMS: Readonly<Record<string, Form>> = { ...GATED, ...MORE };
+export const GATED_FORMS = Object.keys(GATED);
 
 const FIRST = {
   install: {},
@@ -183,36 +306,79 @@ const NEXT: Readonly<Record<string, (gaps: string) => readonly string[]>> = {
   'uninstall another': () => [`npm uninstall blank ${NA}`],
   'install another': () => [`${INSTALL} other`],
   'ignore-scripts': () => [`${INSTALL} --ignore-scripts`],
+  'install, ignore-scripts': () => [INSTALL, `${INSTALL} --ignore-scripts`],
+  'ci, ignore-scripts': () => [`${CI} --ignore-scripts`],
   'ignore-scripts, install': () => [`${INSTALL} --ignore-scripts`, INSTALL],
   force: () => [`${INSTALL} --force`],
   update: () => [`npm update ${NA}`],
   'without node_modules, install': () => ['rm -rf node_modules', INSTALL],
 };
 
+/** How the last command ends on `main`. `gap`: undone, loud. `refused`: by name, exit 1. */
+export type Ends = 'green' | 'gap' | 'refused';
 export interface Chain extends Row {
-  /** The first command meets the gap. */
-  readonly meetsFirst: boolean;
-  /** No gap is left for the last one: it ends 0. */
-  readonly isGapGone: boolean;
-  /** The version that brings the gap was undone: a later install is green at the one before. */
-  readonly isUpgradeUndone: boolean;
-  readonly npmDrops?: string;
+  readonly end: Ends;
+  /** Which command of the shell's is the first to meet the gap. */
+  readonly gapAt?: number;
+  /** The green tree is not npm's, declared: where. */
+  readonly differs?: readonly string[];
+  /** A program's install left a package out: its stderr is empty. */
+  readonly isSilent?: true;
+  /** npm's own, where it is not 0. */
+  readonly npmCode?: number;
 }
+
+const IGNORED = ['ignore-scripts', 'install, ignore-scripts', 'ignore-scripts, install'];
+const isUninstalled = (next: string) => next.startsWith('uninstall the gaps');
+
+function endOf(form: string, first: First, next: string): Ends {
+  const { asks, grow, late, everyTime, onlyOnce, noLock } = FORMS[form]!;
+  const byProgram = first === 'program';
+  if (next === 'update') return 'refused';
+  if (isUninstalled(next) || next === 'ignore-scripts' || next === 'install, ignore-scripts')
+    return 'green';
+  if (grow) return next === 'nothing' ? 'gap' : 'green';
+  if (next === 'ignore-scripts, install') return everyTime ? 'gap' : 'green';
+  if (next === 'nothing') return late || byProgram ? 'green' : 'gap';
+  if (next.startsWith('ci')) {
+    // An undone install leaves no lock.
+    const hasLock = first === 'ci' || asks.lock || (byProgram && form !== 'required, own');
+    if (!hasLock || late) return 'refused';
+    return next === 'ci, ignore-scripts' || (onlyOnce && noLock) ? 'green' : 'gap';
+  }
+  if (!byProgram || !onlyOnce) return 'gap';
+  return next !== 'without node_modules, install' || noLock ? 'green' : 'gap';
+}
+
+function differsAt(form: string, first: First, next: string): readonly string[] {
+  const { out, lasting, unbuilt, leftBy, older } = FORMS[form]!;
+  if (endOf(form, first, next) !== 'green') return [];
+  if (next === 'uninstall the gaps')
+    return leftBy && (leftBy.first ?? first) === first ? leftBy.paths : [];
+  if (isUninstalled(next)) return [];
+  if (older) return ['package.json', 'package-lock.json', RECORD, ...older];
+  if (first !== 'program') return IGNORED.includes(next) ? (unbuilt ?? []) : [];
+  if (next === 'nothing') return out ? [RECORD, ...out] : [];
+  return next.startsWith('ci') || next.startsWith('without') ? [] : (lasting ?? []);
+}
+
 export function chains(first: First, forms: readonly string[], nexts = Object.keys(NEXT)): Chain[] {
   return forms.flatMap((form) => {
-    const { asks, gaps, grow, late, npmDrops } = FORMS[form]!;
-    if (late && first === 'ci') return [];
+    const { asks, gaps, grow, late, noLock, out } = FORMS[form]!;
+    if (noLock && first === 'ci') return [];
     return nexts.map((next): Chain => {
+      const differs = differsAt(form, first, next);
       const lines = [FIRST_LINE[first], ...(grow ? [grow] : []), ...NEXT[next]!(gaps)];
       return {
         ...asks,
         ...FIRST[first],
-        ...(asks.lock && first !== 'program' && { lock: asks.lock }),
+        ...(asks.lock && { lock: asks.lock }),
         name: `${form} | ${first} | ${next}`,
-        meetsFirst: !grow && !(late && first === 'install') && first !== 'program',
-        isGapGone: next.startsWith('uninstall the gaps') || next === 'ignore-scripts',
-        ...(next === 'uninstall the gaps' && npmDrops !== undefined && { npmDrops }),
-        isUpgradeUndone: grow !== undefined && !next.startsWith('uninstall the gaps'),
+        end: endOf(form, first, next),
+        ...(differs.length > 0 && { differs: [...differs].sort() }),
+        ...(grow ? { gapAt: 1 } : !late && first !== 'program' && { gapAt: 0 }),
+        ...(out && first === 'program' && form !== 'required, own' && { isSilent: true }),
+        ...(late && next.startsWith('ci') && { npmCode: 1 }),
         dependencies: { ...base, ...asks.dependencies },
         files: { ...asks.files, ...('files' in FIRST[first] ? FIRST.program.files : {}) },
         before: lines.slice(0, -1),

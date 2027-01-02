@@ -36,6 +36,10 @@ Where a third package names the claimant as an optional peer, npm keeps the comm
 | `rollup` + such a package for `@rollup/wasm-node`; the tarball of the optional package fails | `@rollup/wasm-node` | `rollup` |
 | `aa-tool` + such a package for `zz-tool`; the tarball of the optional package fails; the second install | `aa-tool` | `zz-tool` |
 
+The package comes back by `npm install --ignore-scripts` (`plain` + optional `zz`, both with the command `plain`, `zz`'s `install` exits 1, the
+first install started by a program; npm and rifty without COI, 5 runs each, the same each time, 2027-01-02): npm gives the command to `plain`, rifty to `zz`, and the next `npm install` keeps
+that. Without COI a rifty gap in `zz`'s script does the same where Node passes it (`optional-script-gap-undoes-install`, case 2).
+
 Where a claimant went in `preinstall`, npm has the launcher on the survivor while other packages' `install` and
 `postinstall` run, and drops it at the end of the install. rifty chose the holder before the scripts:
 
