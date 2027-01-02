@@ -339,6 +339,29 @@ const REFUSED: readonly Refusal[] = [
   ['[[ -v "x"[0] ]]; echo $?', 'shell.array'],
   ['[[ 1 -eq x"[0]" ]]; echo $?', 'shell.array'],
   ['[[ P"PID" -eq 1 ]]; echo $?', 'shell.special-parameter'],
+  ['[[ $PPID -gt 0 ]]; echo $?', 'shell.special-parameter'],
+  ['[[ 0 -lt "${BASH_SUBSHELL}" ]]; echo $?', 'shell.special-parameter'],
+  // `((…))` and `$((…))` too: each counted as 0.
+  ...['BASH_MONOSECONDS', 'GROUPS'].flatMap((name) =>
+    [`[[ ${name} -gt 0 ]]`, `[[ $${name} -gt 0 ]]`, `((${name} > 0))`, `: $(($${name} + 1))`].map(
+      (line) => [`${line}; echo $?`, 'shell.special-parameter'] as const,
+    ),
+  ),
+];
+/**
+ * A name bash keeps itself, in an expression after an assignment or an `unset` bash does not take:
+ * it answers from a value rifty has not, rifty refuses by name. A value of bash's reds these rows.
+ */
+const KEPT_IN_SUMS = [
+  ...['BASH_LINENO', 'BASH_MONOSECONDS', 'BASH_VERSINFO', 'GROUPS'].flatMap((name) => [
+    `f() { (( ${name} > 0 )); echo $?; }; ${name}=3 f`,
+    `f() { echo $(( $${name} > 0 )); }; ${name}=3 f`,
+  ]),
+  'BASH_VERSINFO=3; unset BASH_VERSINFO; echo $(( $BASH_VERSINFO > 0 ))',
+  'f() { local GROUPS=3; unset GROUPS; (( GROUPS > 0 )); echo $?; }; f',
+  'f() { local GROUPS=3; unset GROUPS; echo $(( $GROUPS > 0 )); }; f',
+  'f() { unset GROUPS; (( GROUPS > 0 )); echo $?; }; GROUPS=3 f',
+  'f() { unset GROUPS; echo $(( $GROUPS > 0 )); }; GROUPS=3 f',
 ];
 /** Known only when it is reached. */
 const REACHED: readonly Refusal[] = [
@@ -457,6 +480,13 @@ describe(`[[ … ]] and OSTYPE as ${reference.named}`, () => {
     it.each(REACHED)(`${mode}: %s is refused by name (%s)`, async (line, feature) => {
       expect(answer(line, mode).status).toBe(0);
       refused(await rifty(line, mode), feature);
+    });
+
+    it.each(KEPT_IN_SUMS)(`${mode}: %s is refused by name (declared)`, async (line) => {
+      // bash's own answer, beside: a wrong number here would differ from it.
+      expect(answer(line, mode).stderr + answer(line, mode).stdout).not.toBe('');
+      const array = mode !== 'line' && line.includes('BASH_VERSINFO');
+      refused(await rifty(line, mode), array ? 'shell.array' : 'shell.special-parameter');
     });
 
     it.each(SYNTAX)(`${mode}: %s is a syntax error in rifty's words`, async (line) => {

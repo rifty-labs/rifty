@@ -7,6 +7,6 @@
 
 - `test -R` answers false (no nameref can exist here) and `test -N` on a missing file answers false, as bash. `-N` on an existing file is still refused.
 - `[ -o name ]` answers for the options bash starts with (`hashall`, `braceexpand` …) and for those `SHELLOPTS` names, as bash.
-- An expression that reads `GROUPS`, `OPTERR`, `BASH_VERSINFO`, `BASH_MONOSECONDS` or, in a function or a sourced file, `BASH_LINENO` is refused by name where it counted as 0. A name the line itself left unset (`unset OPTIND`, `local OPTIND`) is 0, as bash.
-- `((36#PPID))` is a number, `set -u; ((a#b))` a syntax error, and a readonly name assigned in an expression ends a `set -e` shell, as bash.
+- Not only in `[[ … ]]`: `((…))` and `$((…))` that read `GROUPS`, `OPTERR`, `BASH_VERSINFO`, `BASH_MONOSECONDS` or, in a function or a sourced file, `BASH_LINENO` fail with `NotImplementedError` and the name. They silently counted as 0, or as the value of an assignment bash ignores (`GROUPS=3 f`), which was right by chance at most. A name the line itself left unset (`unset OPTIND`, `local OPTIND`) is 0, as bash.
+- `((36#PPID))` and `((64#a@_))` are numbers, `set -u; ((a#b))` a syntax error, and a readonly name assigned in an expression ends a `set -e` shell, as bash.
 - The hint of the `select` / `time` refusal (`shell.compound-command`) now names only `select and time`.

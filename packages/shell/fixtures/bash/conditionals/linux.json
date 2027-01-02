@@ -42,6 +42,46 @@
       "stderr": "",
       "status": 0
     },
+    "((BASH_MONOSECONDS > 0)); echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "((BASH_MONOSECONDS > 0)); echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "((GROUPS > 0)); echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "((GROUPS > 0)); echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    ": $(($BASH_MONOSECONDS + 1)); echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    ": $(($BASH_MONOSECONDS + 1)); echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    ": $(($GROUPS + 1)); echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    ": $(($GROUPS + 1)); echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
     ": > a.js; [[ -f *.js ]]; echo $?": {
       "stdout": "1\n",
       "stderr": "",
@@ -51,6 +91,16 @@
       "stdout": "1\n",
       "stderr": "",
       "status": 0
+    },
+    "BASH_VERSINFO=3; unset BASH_VERSINFO; echo $(( $BASH_VERSINFO > 0 ))": {
+      "stdout": "",
+      "stderr": "bash: line 1: BASH_VERSINFO: readonly variable\n",
+      "status": 1
+    },
+    "BASH_VERSINFO=3; unset BASH_VERSINFO; echo $(( $BASH_VERSINFO > 0 )) file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: BASH_VERSINFO: readonly variable\n",
+      "status": 1
     },
     "IFS=:; x=\"a:b\"; [[ $x == a:b ]] && echo ifs": {
       "stdout": "ifs\n",
@@ -292,6 +342,26 @@
       "stderr": "",
       "status": 0
     },
+    "[[ $BASH_MONOSECONDS -gt 0 ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ $BASH_MONOSECONDS -gt 0 ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ $GROUPS -gt 0 ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ $GROUPS -gt 0 ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ $HOME == /* ]] && echo abs": {
       "stdout": "abs\n",
       "stderr": "",
@@ -329,6 +399,16 @@
     },
     "[[ $OSTYPE == linux* ]] && echo linux file": {
       "stdout": "linux\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ $PPID -gt 0 ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ $PPID -gt 0 ]]; echo $? file": {
+      "stdout": "0\n",
       "stderr": "",
       "status": 0
     },
@@ -942,6 +1022,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ 0 -lt \"${BASH_SUBSHELL}\" ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ 0 -lt \"${BASH_SUBSHELL}\" ]]; echo $? file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ 010 -eq 8 ]] && echo octal; [[ 0x10 -eq 16 ]] && echo hex": {
       "stdout": "octal\nhex\n",
       "stderr": "",
@@ -1062,6 +1152,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ BASH_MONOSECONDS -gt 0 ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ BASH_MONOSECONDS -gt 0 ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ BASH_VERSINFO -eq 0 ]]; echo $?": {
       "stdout": "1\n",
       "stderr": "",
@@ -1069,6 +1169,16 @@
     },
     "[[ BASH_VERSINFO -eq 0 ]]; echo $? file": {
       "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ GROUPS -gt 0 ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ GROUPS -gt 0 ]]; echo $? file": {
+      "stdout": "0\n",
       "stderr": "",
       "status": 0
     },
@@ -2002,6 +2112,46 @@
       "stderr": "",
       "status": 0
     },
+    "f() { (( BASH_LINENO > 0 )); echo $?; }; BASH_LINENO=3 f": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { (( BASH_LINENO > 0 )); echo $?; }; BASH_LINENO=3 f file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { (( BASH_MONOSECONDS > 0 )); echo $?; }; BASH_MONOSECONDS=3 f": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { (( BASH_MONOSECONDS > 0 )); echo $?; }; BASH_MONOSECONDS=3 f file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { (( BASH_VERSINFO > 0 )); echo $?; }; BASH_VERSINFO=3 f": {
+      "stdout": "0\n",
+      "stderr": "bash: line 1: BASH_VERSINFO: readonly variable\n",
+      "status": 0
+    },
+    "f() { (( BASH_VERSINFO > 0 )); echo $?; }; BASH_VERSINFO=3 f file": {
+      "stdout": "0\n",
+      "stderr": "s.sh: line 1: BASH_VERSINFO: readonly variable\n",
+      "status": 0
+    },
+    "f() { (( GROUPS > 0 )); echo $?; }; GROUPS=3 f": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { (( GROUPS > 0 )); echo $?; }; GROUPS=3 f file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
     "f() { [[ $1 == a ]]; }; f a && echo A; f b || echo B": {
       "stdout": "A\nB\n",
       "stderr": "",
@@ -2011,6 +2161,66 @@
       "stdout": "A\nB\n",
       "stderr": "",
       "status": 0
+    },
+    "f() { echo $(( $BASH_LINENO > 0 )); }; BASH_LINENO=3 f": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { echo $(( $BASH_LINENO > 0 )); }; BASH_LINENO=3 f file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { echo $(( $BASH_MONOSECONDS > 0 )); }; BASH_MONOSECONDS=3 f": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { echo $(( $BASH_MONOSECONDS > 0 )); }; BASH_MONOSECONDS=3 f file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { echo $(( $BASH_VERSINFO > 0 )); }; BASH_VERSINFO=3 f": {
+      "stdout": "1\n",
+      "stderr": "bash: line 1: BASH_VERSINFO: readonly variable\n",
+      "status": 0
+    },
+    "f() { echo $(( $BASH_VERSINFO > 0 )); }; BASH_VERSINFO=3 f file": {
+      "stdout": "1\n",
+      "stderr": "s.sh: line 1: BASH_VERSINFO: readonly variable\n",
+      "status": 0
+    },
+    "f() { echo $(( $GROUPS > 0 )); }; GROUPS=3 f": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { echo $(( $GROUPS > 0 )); }; GROUPS=3 f file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { local GROUPS=3; unset GROUPS; (( GROUPS > 0 )); echo $?; }; f": {
+      "stdout": "1\n",
+      "stderr": "bash: line 1: local: GROUPS: variable may not be assigned value\n",
+      "status": 0
+    },
+    "f() { local GROUPS=3; unset GROUPS; (( GROUPS > 0 )); echo $?; }; f file": {
+      "stdout": "1\n",
+      "stderr": "s.sh: line 1: local: GROUPS: variable may not be assigned value\n",
+      "status": 0
+    },
+    "f() { local GROUPS=3; unset GROUPS; echo $(( $GROUPS > 0 )); }; f": {
+      "stdout": "",
+      "stderr": "bash: line 1: local: GROUPS: variable may not be assigned value\nbash: line 1: > 0 : arithmetic syntax error: operand expected (error token is \"> 0 \")\n",
+      "status": 1
+    },
+    "f() { local GROUPS=3; unset GROUPS; echo $(( $GROUPS > 0 )); }; f file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: local: GROUPS: variable may not be assigned value\ns.sh: line 1: > 0 : arithmetic syntax error: operand expected (error token is \"> 0 \")\n",
+      "status": 1
     },
     "f() { local OPTERR; g; }; g() { [[ OPTERR -eq 0 ]]; echo $? $((OPTERR)); }; f": {
       "stdout": "0 0\n",
@@ -2041,6 +2251,26 @@
       "stdout": "1\n",
       "stderr": "",
       "status": 0
+    },
+    "f() { unset GROUPS; (( GROUPS > 0 )); echo $?; }; GROUPS=3 f": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { unset GROUPS; (( GROUPS > 0 )); echo $?; }; GROUPS=3 f file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { unset GROUPS; echo $(( $GROUPS > 0 )); }; GROUPS=3 f": {
+      "stdout": "",
+      "stderr": "bash: line 1: > 0 : arithmetic syntax error: operand expected (error token is \"> 0 \")\n",
+      "status": 1
+    },
+    "f() { unset GROUPS; echo $(( $GROUPS > 0 )); }; GROUPS=3 f file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: > 0 : arithmetic syntax error: operand expected (error token is \"> 0 \")\n",
+      "status": 1
     },
     "for f in a.js b.ts c.md; do [[ $f == *.@(js|ts) ]] && echo $f; done": {
       "stdout": "a.js\nb.ts\n",

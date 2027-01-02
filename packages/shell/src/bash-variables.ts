@@ -25,6 +25,16 @@ export function refuseKept(
     );
 }
 
+/**
+ * In an expression's text: those rifty never has a value of, before anything runs. Where `source`
+ * itself unsets one it is known when it is reached.
+ */
+export function refuseWritten(name: string, source: string): void {
+  if (!/^(?:BASH_(?:MONOSECONDS|VERSINFO)|GROUPS)$/u.test(name)) return;
+  if (!new RegExp(`\\b(?:unset|local)\\b[^;\\n]*\\b${name}\\b`, 'u').test(source))
+    refuseKept(name, undefined);
+}
+
 /** Each of them, until `unset` or a command's own assignment makes it an ordinary variable. */
 export const COMPUTED: readonly string[] = ['RANDOM', 'SECONDS', 'EPOCHSECONDS'];
 
