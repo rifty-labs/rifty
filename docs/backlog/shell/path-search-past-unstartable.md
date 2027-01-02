@@ -13,8 +13,8 @@ code: [packages/shell/src/command-resolver.ts, packages/shell/src/commands/env.t
 The PATH-search sweep (`packages/shell/fixtures/path-search-sweep`, real tools by its `capture.sh`),
 on 746e7d5b3d (main 8284d7c708 + B39's C3), family `b39`: a first `pick` with its execute bit whose
 `#!` interpreter does not start. For these three every such row is loud (a status or a word), none
-runs another program (the quiet ones of that family are `which` and `command -v` outside bash: B39's
-next PR). Declared: compat «Finding a command».
+runs another program (the quiet ones of that family were `which` and `command -v` outside bash, mended
+since: `which-by-mode.test.ts`). Declared: compat «Finding a command».
 
 | | What differs | b39 rows wrong | Trial (`reference/`, on 746e7d5b3d, all families) | Stops on |
 |---|---|---|---|---|
