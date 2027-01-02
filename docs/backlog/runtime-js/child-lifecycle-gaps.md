@@ -58,11 +58,21 @@ on closed #2308 the script heard the signal (one run each), which the spec decla
 
 Acceptance: the facets table `tools/node-parity-runner/facets/` (347 cells, action × moment × scenario ×
 `spawn`/`fork`, kinds 4 and 5 as rows; CI matrix `parity-facets`; `pnpm test:parity '' tools/node-parity-runner/facets`).
-Four cells of kind 4 (`fork` after 2 or 4 `setImmediate`) race in `main` itself (1 of 55 runs), in no gate:
-`tools/node-parity-runner/facets-races/`; once they give one answer they belong in the table.
+Four cells of kind 4 (`fork` after 2 or 4 `setImmediate`) are in no gate, `tools/node-parity-runner/facets-races/`:
+`main` raced itself in the two of one child (1 of 55 runs each), the two of a pair wait on the same timer
+(55 of 55 alike); once they give one answer they belong in the table.
 Its declared cells (`child-death-facets-declared.ts`) name `main`'s known differences by kind; a change
-that makes a cell Node's reds its row and takes it out. Already on `main`, not only on the closed branch (`pid-gone-first`):
+that makes a cell Node's reds its row: the row goes, or becomes a `race` where Node gave several answers. Already on `main`, not only on the closed branch (`pid-gone-first`):
 a killed fork's pid is `ESRCH` while `signalCode` is `null` and its channel open.
+
+#### Not a death by a signal
+
+Declared in the same table, `main` 080cf6650b, 40 of 40 runs in-process:
+- a child that ends by itself is heard inside the write that ended it: after `child.stdin.write('go')` and one
+  microtask its `'exit'` has come and `kill()` is `false`; Node: later, `true` (50 of 50) (`own-end-at-once`);
+- `child[Symbol.dispose]` is absent: calling it throws TypeError, Node kills the child (`no-dispose`);
+- `handle`, `ownerProcess`, `ownerBootstrap`, `inboundIpc`, `finishIpc`, `emitToOwner`, `cwd` are public on a
+  child, Node has none of them (`members`).
 
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`):

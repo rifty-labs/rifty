@@ -7,8 +7,10 @@
  * A row: `cell | state | Node's runs | Node's answer[ | main's answer]`.
  * - `race`: Node gave more than one answer; its most frequent is declared, rifty must give it.
  * - otherwise a known difference of `main` (kinds joined by `+`): rifty must give `main`'s answer,
- *   so the row reds when `main` starts answering as Node, and the change must take it out. Node's live
- *   answer is not checked here: a cell unanimous in 25 runs gave another at load 40.
+ *   so the row reds when `main` starts answering as Node (the log's `-` line is then `main`'s old answer,
+ *   not Node's). The change takes the row out where Node was unanimous; a row with `main's m/N` becomes
+ *   a `race`: compared live it would flip. Node's live answer is not checked here: a cell unanimous in
+ *   25 runs gave another at load 40.
  *   `main's m/N`: how often Node gave `main`'s answer, where Node gave more than one.
  * Most frequent is not always over half (12 rows), and a near tie is not settled: `fork one exit`
  * `send`, `wsmall`, `wbig`, `end` (the callback before or after `'close'`) are one race of two answers,
@@ -17,14 +19,15 @@
  * 38 `helper` rows with one of them the signal kills the sibling, and the child read ends by itself:
  * - `heard-at-once`: a killed child is heard in its kill's turn: `'exit'` before the parent's next
  *   microtask, the pid `ESRCH`, `kill()` false, the codes set; Node: later, as an event of its own.
- * - `sibling-in-exit`: two killed together; in the first one's `'exit'` the second is still alive.
- * - `pid-gone-first`: a dead fork's pid is `ESRCH` while its codes are `null` and its channel open
- *   (kind 4 for `fork`): neither alive nor dead.
+ * - `sibling-in-exit`: two killed together; in the first one's `'exit'` the second's `kill()` still answers `true`.
+ * - `pid-gone-first`: a dead fork's pid is `ESRCH` while its codes are `null` and, but for `end-t2`
+ *   and `helper exit`, its channel open (kind 4 for `fork`): neither alive nor dead.
  * - `dead-stdin`, `dead-ipc`: a write, `end()` or `send()` to a dead child: code or callback time.
  * - `output-ends`: the ends of its output and of stdin against `'exit'`/`'close'`/`'disconnect'`.
  * - `disconnect-close`: `disconnect()` of a dead fork: Node gives no `'close'` in 1.5 s.
- * - `own-end-order`: a sibling killed, the child ends by itself: its end heard first (kind 5).
- * Kinds that are not a death by a signal:
+ * - `own-end-order`: a sibling killed, the child ends by itself: its `'exit'` (`turns15`, kind 5) or its
+ *   `'disconnect'` (`fork helper exit`) is heard before the sibling's `'exit'`.
+ * Kinds that are not a death by a signal (same record, §Not a death by a signal):
  * - `own-end-at-once`: a child that ends by itself (`'go'` on stdin or IPC) is heard in the turn
  *   of the write that ended it; Node: later.
  * - `no-dispose`: `ChildProcess` has no `Symbol.dispose` (TypeError).
@@ -106,8 +109,6 @@ spawn pair after dispose | no-dispose | 50/50 | exit null SIGTERM; close null SI
 spawn pair after streams | output-ends | 39/50, main's 0/50 | stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close; ACT - | stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM; ACT -
 spawn helper before pidkill | dead-stdin | 50/50 | ACT true; exit null SIGTERM; close null SIGTERM | ACT true; stdin EPIPE; exit null SIGTERM; close null SIGTERM
 spawn helper before dispose | no-dispose | 50/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit 5 null; close 5 null
-spawn helper before wsmall | race | 38/50 | ACT true; cb ok; exit 5 null; close 5 null
-spawn helper before wbig | race | 44/50 | ACT false; cb ok; exit 5 null; close 5 null
 spawn helper before streams | output-ends | 44/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit 5 null; close 5 null; stdin-close | ACT -; exit 5 null; stdin-close; stdout-end; stderr-end; stdout-close; stderr-close; close 5 null
 spawn helper micro read | own-end-at-once | 50/50 | ACT pid true killed false code null sig null conn false chan false; exit 5 null; close 5 null | exit 5 null; ACT pid ESRCH killed false code 5 sig null conn false chan false; close 5 null
 spawn helper micro kill | own-end-at-once | 50/50 | ACT true killed true; exit null SIGTERM; close null SIGTERM | exit 5 null; ACT false killed false; close 5 null

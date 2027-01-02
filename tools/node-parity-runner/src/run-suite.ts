@@ -66,7 +66,9 @@ for (const file of files) {
     console.log(`  ✗ ${rel}`);
     if (result.error) console.log(`    error: ${result.error}`);
     if (result.diff) {
-      console.log('    diff (- node / + rifty):');
+      console.log(
+        `    diff (- node${result.declared ? ', as the case declares it' : ''} / + rifty):`,
+      );
       for (const line of result.diff.split('\n')) console.log(`      ${line}`);
     } else {
       console.log(`    node:   ${JSON.stringify(result.nodeStdout)}`);

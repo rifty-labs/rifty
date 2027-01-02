@@ -8,7 +8,7 @@
  */
 export const FILES = {
   'project/kid.js': `process.stdout.write('up'); if (process.send) process.on('message', () => {}); setTimeout(() => process.exit(0), 4000);`,
-  'project/ends.js': `process.stdout.write('up'); const end = () => process.exit(5); if (process.send) process.on('message', (m) => m === 'go' && end()); process.stdin.on('data', (d) => String(d).startsWith('go') && end()); setTimeout(() => process.exit(0), 4000);`,
+  'project/ends.js': `process.stdout.write('up'); const end = () => process.exit(5); if (process.send) process.on('message', (m) => m === 'go' && end()); let s = ''; process.stdin.on('data', (d) => { s = s.slice(-1) + d; if (s.includes('go')) end(); }); setTimeout(() => process.exit(0), 4000);`,
   'project/holder.js': `const { spawn } = require('node:child_process'); const k = spawn('node', ['kid.js']); k.on('exit', () => process.stdout.write('heard ')); k.stdout.once('data', () => setTimeout(() => { process.kill(k.pid); if (process.argv[2] === 'unref') { k.unref(); for (const s of k.stdio) s.destroy(); } }, 30)); process.on('exit', () => process.stdout.write('end'));`,
 };
 
@@ -35,7 +35,6 @@ const MEMBERS: Record<string, string> = {
   spawn: 'same',
   constructor: 'same',
 };
-const EVENTS = ['spawn', 'message', 'disconnect', 'exit', 'close', 'error'];
 const ACTIONS = [
   'read',
   'kill',
@@ -56,7 +55,8 @@ export type Scenario = 'one' | 'pair' | 'helper';
 
 // `probe` returns the code a signal by pid throws. `before` acts, then kills; `micro`/`imm` act after
 // a microtask / a `setImmediate`; `exit` in the first child's `'exit'`; `after` 10 ms past `'close'`.
-// `pair`: a second kid killed first; `helper`: a kid killed, the target ends by itself (exit 5).
+// `pair`: a second kid killed first; `helper`: a kid killed, the target ends by itself (exit 5) at a `'go'`
+// on stdin or IPC; `before end`/`before disconnect` close that way: it lives, `NO-CLOSE`.
 const SRC = `
 const { spawn, fork } = require('node:child_process');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const imm = () => new Promise((r) => setImmediate(r));
@@ -116,6 +116,7 @@ async function ownEnd(api) {
 }`;
 
 const program = (body: string) => `${SRC}\n(async () => { ${body} })();`;
+// The runner gives each side 30 s a case: the longest, `fork-helper`, took up to 17.4 s on Node, 10.6 s on rifty.
 const caseOf = (body: string) => ({
   cwd: '/project',
   stdin: [],
@@ -151,16 +152,18 @@ export function forkAfterImmediatesCase() {
 }
 
 /**
- * The list is closed: rifty's public members of `ChildProcess`, and the events a child emits from its
- * start through `kill()` to `'close'`, that no row judges; the loop a killed
+ * The list is closed: rifty's public members of `ChildProcess` no row judges; every event a child emits
+ * from `spawn` through `kill()` to `'close'` (taken on the emitter's prototype: rifty's own go past a
+ * replaced `child.emit`); the loop a killed
  * child holds (`holder.js`); the child in `ps` before its death and after `'close'`.
  */
 export function membersCase() {
-  return caseOf(`const known = ${JSON.stringify(Object.keys(MEMBERS))}; const events = ${JSON.stringify(EVENTS)}; const seen = new Set();
-  for (const api of ['spawn', 'fork']) { const c = await start(api, 'kid.js'); const emit = c.emit; c.emit = function (e) { if (e !== 'newListener' && e !== 'removeListener' && e !== 'internalMessage') seen.add(String(e)); return Reflect.apply(emit, this, arguments); };
-    const names = new Set(); for (const o of [c, Object.getPrototypeOf(c)]) for (const k of Reflect.ownKeys(o)) if (k !== 'emit' && !String(k).startsWith('_') && !(typeof k === 'symbol' && k !== Symbol.dispose)) names.add(String(k));
+  return caseOf(`const known = ${JSON.stringify(Object.keys(MEMBERS))}; const seen = new Set(); const { ChildProcess } = require('node:child_process'); const proto = require('node:events').prototype; const { emit } = proto;
+  proto.emit = function (e) { if (this instanceof ChildProcess && e !== 'newListener' && e !== 'removeListener' && e !== 'internalMessage') seen.add(String(e)); return Reflect.apply(emit, this, arguments); };
+  for (const api of ['spawn', 'fork']) { const c = await start(api, 'kid.js');
+    const names = new Set(); for (const o of [c, Object.getPrototypeOf(c)]) for (const k of Reflect.ownKeys(o)) if (!String(k).startsWith('_') && !(typeof k === 'symbol' && k !== Symbol.dispose)) names.add(String(k));
     console.log('members ' + api + ' not in the table => ' + [...names].filter((n) => !known.includes(n)).join(',')); const closed = new Promise((r) => c.on('close', r)); c.kill(); await closed; }
-  console.log('members events not in the table => ' + [...seen].filter((e) => !events.includes(e)).join(','));
+  proto.emit = emit; console.log('members events => ' + [...seen].sort().join(','));
   for (const m of ['hold', 'unref']) { const h = spawn('node', ['holder.js', m]); let o = ''; h.stdout.on('data', (d) => (o += d)); await new Promise((r) => h.on('close', r)); console.log('members loop ' + m + ' => ' + o); }
   for (const m of ['before', 'after']) { const k = await start('spawn', 'kid.js'); if (m === 'after') { const e = new Promise((r) => k.on('close', r)); k.kill(); await e; } const ps = spawn('ps', ['-A', '-o', 'pid,ppid', '--no-headers']); let o = ''; ps.stdout.on('data', (d) => (o += d)); await new Promise((r) => ps.on('close', r)); console.log('members ps ' + m + ' => ' + o.split('\\n').some((l) => l.trim().startsWith(k.pid + ' '))); if (m === 'before') { const e = new Promise((r) => k.on('close', r)); k.kill(); await e; } }`);
 }

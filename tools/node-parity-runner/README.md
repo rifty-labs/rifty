@@ -6,7 +6,7 @@ This is the **gold standard** described in `docs/process/rules/testing.md` — e
 
 ## Facets tables
 
-`facets/`: cases of the same shape too long for the `parity` lane, run as CI matrix element `parity-facets` beside it (`pnpm test:parity '' tools/node-parity-runner/facets`). `test:parity` alone does not run them. Today: a child's death by a signal seen by its parent (B13(a), `docs/backlog/runtime-js/child-lifecycle-gaps.md`). `facets-races/`: its cells where rifty races itself, in no gate; run them N times by hand.
+`facets/`: cases of the same shape too long for the `parity` lane, run as CI matrix element `parity-facets` beside it (`pnpm test:parity '' tools/node-parity-runner/facets`). `test:parity` alone and `pr:check --full` do not run them: run it when you change `child_process`. Today: a child's death by a signal seen by its parent (B13(a), `docs/backlog/runtime-js/child-lifecycle-gaps.md`). `facets-races/`: its cells where rifty races itself, in no gate; run them N times by hand.
 
 ## Random graphs
 
