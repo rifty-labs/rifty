@@ -37,9 +37,12 @@ there the differing line is rifty's). No cause beyond those issues is claimed he
 Probe, not a lane test: `reference/node-file-oracles-at-once/oracles.mts` runs the spec's program list through the
 spec's `runNodeFileOracle`, at most N at once, R rounds; `verdicts.mts` judges each measured Node outcome with the
 real `nodeFileVerdict` (rifty's side: its exact pin, else the row's modal Node outcome). Commands, raw lines and
-machine: `reference/node-file-oracles-at-once/output.txt`. Node v24.16.0, WSL2, oracles run on tree `453ca8a6cb`
+machine: `reference/node-file-oracles-at-once/output.txt`. 2027-01-02, WSL2 Ubuntu, 20 CPUs, Node v24.16.0, oracles run on tree `453ca8a6cb`
 (main `080cf6650b` + #2358), judged with the pins of main `4fa6782312`. `fs-rm-recursive-watch` is left out of every number (its case and
 pin change in #2358).
+The review of this record (#2360) ran neither again, only `counts.mts`. `verdicts.mts` needs the `<out.json>` files of
+`oracles.mts` (`cell-quiet-N0.json`, `cell-quiet-N16.json`, `cell-quiet-N8.json`, `cell-quiet-N4.json`,
+`estimate-ci-N0.json`); they are not committed.
 
 | condition | N | R | oracle phase, median s | rows > 1 outcome | same, pid in warnings aside | rows red by Node | rounds an exact pin equals Node |
 |---|---|---|---|---|---|---|---|
