@@ -31,7 +31,7 @@ Node parent 0, child 1 with the report; rifty parent 1, the report on the parent
 A sync or timer throw of the child is the child's. Kernel-Worker children (`child-worker` kind) are Node's. The `-e`
 parent's report comes out of its eval terminal (`nodeEvalLifecycle`, one per realm:
 `internal/event-loop-keepalive.ts`). Same-realm route for `worker_threads`: `worker-same-realm-fallback-shares-process`.
-Chromium generic SDK sandbox (`createSandbox({ workerUrl })`): not measured, no fixture in the repo runs a `node` command there.
+Chromium SDK Worker without a toolchain (B45, browser-unit `bare-worker-realm-errors` row `child microtask throw`): nobody's — the Worker goes on, stderr `rifty: an uncaught error no process is known to own (a same-realm child has run in this Worker)`, the child exits 0, no listener hears it (before B45 the Worker crashed); `same-realm-child-after-await`.
 
 ### Directory callbacks
 
