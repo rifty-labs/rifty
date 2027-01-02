@@ -1,0 +1,41 @@
+diff --git a/packages/runtime-js/src/internal/error-stack-hook.ts b/packages/runtime-js/src/internal/error-stack-hook.ts
+index 3a1d0bd9ed..bfedfd6572 100644
+--- a/packages/runtime-js/src/internal/error-stack-hook.ts
++++ b/packages/runtime-js/src/internal/error-stack-hook.ts
+@@ -610,6 +610,7 @@ function createOwner(): StackHookOwner {
+     sitesOf: (error) =>
+       projectTrace(sitesOf(error), shifted, modules) as readonly NodeJS.CallSite[] | undefined,
+     thrownPlaceOf: (error) =>
++      getOwnPropertyDescriptor(error, 'stack')?.get === nativeStack?.get &&
+       (isAccessorInstalled() ? assigned : unwrap(ErrorCtor.prepareStackTrace)) === undefined
+         ? placeOf(error, defaultPrepareStackTrace)
+         : undefined,
+diff --git a/packages/runtime-js/src/internal/throw-place.ts b/packages/runtime-js/src/internal/throw-place.ts
+index 30842eb216..1c9b5ffe14 100644
+--- a/packages/runtime-js/src/internal/throw-place.ts
++++ b/packages/runtime-js/src/internal/throw-place.ts
+@@ -190,8 +190,22 @@ export function noteThrow(event: ErrorEventLike): boolean {
+ function noteFirstFrame(error: unknown): void {
+   if (!isNativeError(error)) return;
+   try {
+-    const place = thrownPlace(error);
+-    if (place !== undefined) throws.last = { error, place: { ...place, made: true }, message: '' };
++    let asked = false;
++    let taken: ThrowPlace | null = null;
++    throws.last = {
++      error,
++      get place() {
++        if (!asked) {
++          asked = true;
++          try {
++            const place = thrownPlace(error);
++            if (place !== undefined) taken = { ...place, made: true };
++          } catch {}
++        }
++        return taken;
++      },
++      message: '',
++    };
+   } catch {
+     // A program's `stack` or CallSite threw.
+   }

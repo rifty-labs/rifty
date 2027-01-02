@@ -17,4 +17,8 @@ Found by the critic of unit 9-i (2026-12-01), isolate guest vs Node v24.16.0: `c
 `fdTable`, which holds no 1 and 2 (`closeSync(0)` is served). Before that unit the stream itself was a loud gap
 (`NotImplementedError fs.createWriteStream.fd`). `autoClose: false` is Node's. `{ fd: 2, flush: true }`: Node `EINVAL fsync`.
 
+Kernel Worker too (parity runner `node-cli-eval`, main `4622f9a03d`, 2027-01-01):
+`node -e 'require("fs").closeSync(2);queueMicrotask(()=>{throw new Error("boom")})'` → Node status 1, stderr empty; rifty
+status 1, `Error: EBADF: bad file descriptor, close` from the `closeSync`.
+
 Owner: runtime-js (fs). Trigger: a program that writes its output through a stream over fd 1 or 2 and lets it close.

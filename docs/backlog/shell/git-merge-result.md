@@ -4,7 +4,7 @@ status: draft
 title: Merge settings and forms that git refuses go through with exit 0
 created: 2026-12-24
 why: "Found in the review of #1453, on main before it too: `cherry-pick` of what is already there, `pull.rebase`, `pull.ff`, `merge.ff`, merge attributes and `pull` without a branch end with 0 where git stops or does something else"
-sources: [host git 2.53.0 beside rifty, docs/public/compat/git.md]
+sources: [host git 2.53.0 beside rifty, docs/public/compat/git.md, "audit 2026-12-29 A06", docs/backlog/shell/reference/git-audit-2026-12-29/a06.mts, docs/backlog/shell/reference/git-audit-2026-12-29/a06b.mts]
 code: [packages/git/src/merge.ts, packages/git/src/git.ts, packages/git/src/three-way.ts, packages/shell/src/commands/git.ts]
 ---
 
@@ -25,6 +25,16 @@ Each row: rifty exits 0. Uncommitted work is not touched by any of them.
 | `pull <url>` | leaves `refs/remotes/origin/*` | moves them to the other repository's branches |
 | `pull --prune-tags` | 129, no such option | deletes local tags the remote has not |
 | `remote.origin.fetch` that writes the current branch, then `pull` | 0, files follow | the branch moves, the files do not |
+
+`MERGE_HEAD` left by git (audit 2026-12-29 A06, S4, silent): with `.git/MERGE_HEAD` there, `merge other` fast-forwards,
+`merge --no-ff other` makes a merge commit, and over HTTP `fetch origin main` then `merge FETCH_HEAD` fast-forwards and a
+later `pull` takes the next commit of the server: each exits 0, the branch and the files move, `MERGE_HEAD` stays. git 2.53.0 refuses `merge`
+(`fatal: You have not concluded your merge (MERGE_HEAD exists).`, 128; `a` stays as it was) and `pull --no-rebase . other`
+(`Exiting because of unfinished merge.`, 128). rifty makes no such state itself (`merge --no-commit` →
+`git.merge.no-commit`); after it `commit` → `git.commit.MERGE_HEAD` and `status` says nothing of the merge.
+`reference/git-audit-2026-12-29/a06.mts`, both sides (git's `FETCH_HEAD` by `fetch .`, which rifty refuses), and `a06b.mts`,
+rifty over the host's `git http-backend`; outputs `a06.txt`, `a06b.txt`. Where: `packages/git/src/merge.ts` reads no `MERGE_HEAD`. Open PR #2100 (not merged) is about
+finishing such a merge.
 
 Refused, where git goes on; nothing lost:
 

@@ -5,8 +5,8 @@ title: git state workflows: reflog, conflicts, advanced revert/apply
 created: 2026-06-23
 why: The local git surface now covers clean agent workflows, including clean revert/apply, but stateful recovery and conflict workflows need a real git-state layer, not one-off porcelain flags.
 user_story: As a developer or agent working in rifty, I want to recover prior refs, resolve merge/cherry-pick conflicts, and apply/revert patches with real git state semantics.
-sources: [ADR-0167, docs/public/compat/git.md, docs/backlog/shell/git-command-isomorphic.md]
-code: [packages/git/src/git.ts, packages/git/src/git-stash.ts, packages/shell/src/commands/git.ts]
+sources: [ADR-0167, docs/public/compat/git.md, docs/backlog/shell/git-command-isomorphic.md, "audit 2026-12-29 A20", docs/backlog/shell/reference/git-audit-2026-12-29-b/a20.mts]
+code: [packages/git/src/git.ts, packages/git/src/git-stash.ts, packages/shell/src/commands/git.ts, packages/git/src/stash-index.ts]
 ---
 
 ## Contract
@@ -26,6 +26,11 @@ Implement only when the state model is real and parity-tested:
 - `stash apply --index` and `pop --index` refuse overlapping binary and partial-context index patches, link and binary worktree merges, and earlier isomorphic-git stashes. Ordinary worktree text conflicts write markers and stages 1–3.
   With another file staged since (`echo e > a; git add a; git stash; echo z > b; git add b; git stash apply --index`) git exits
   128 and `b` is no longer staged; rifty restores `a` and leaves `b` staged.
+  Git 2.53.0 exits 1 there (`… would be overwritten by merge: b`, `Index was not unstashed.`; 128 is 2.56, `shell/git-2-56-answers`),
+  rifty 0. With an edit over the staged `a` too; there git keeps `a` as in HEAD and the stash, rifty's `pop --index`
+  drops it. `b` edited and not staged, nothing since, or no `--index`: as git. Audit 2026-12-29 A20, S4, silent.
+  `reference/git-audit-2026-12-29-b/a20.mts`, output `a20.txt`. Where: `stagedEdits`, `packages/git/src/stash-index.ts`.
+- `git show stash@{0}:f`: git 2.53.0 prints the file; rifty 128, `git.revspec.reflog`; `stash:f` prints it in both (`reference/git-audit-2026-12-29-b/other-forms.mts`).
 - `stash create` with nothing to save after a file was touched (the same bytes written again, or a `chmod` with
   `core.fileMode=false`): git exits 1 the first time, 0 the next, rifty 0. Both print nothing.
 - Stash conflict detection misses renames inferred from similar content. On

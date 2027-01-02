@@ -4,8 +4,8 @@ status: draft
 title: Git add differs on replacement writes, submodules and ignored operands
 created: 2026-12-17
 why: A failed add can expose a partial replacement. A submodule that changed is not staged.
-sources: [Git 2.43.0 on Linux, Node 24.16.0, main 9bb064a60, "#867", docs/public/compat/git.md]
-code: [packages/shell/src/commands/git.ts, packages/git/src/add.ts, packages/git/src/git.ts, packages/shell/tests/git-cli.test.ts]
+sources: [Git 2.43.0 on Linux, Node 24.16.0, main 9bb064a60, "#867", docs/public/compat/git.md, "audit 2026-12-29 A10", docs/backlog/shell/reference/git-audit-2026-12-29/a10.mts]
+code: [packages/shell/src/commands/git.ts, packages/git/src/add.ts, packages/git/src/git.ts, packages/shell/tests/git-cli.test.ts, packages/shell/src/commands/_git-pathspec.ts]
 ---
 
 ## Context
@@ -49,3 +49,8 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
 - `checkout`, `restore` and `rm` name an unknown pathspec from the root (`nope`), git as typed (`./nope`). `add` does as git.
 - In a repository at `/r`: `git add ../r/n` exits 128 (outside the repository), the builtin stages `n`. With `/to-r` a link to `/r`, `git add /to-r/n` stages `n`, the builtin exits 128 (outside).
 - `a` is a file in the index and a directory with only an ignored file on the disk: `git add a/` leaves `a`, the builtin takes it out of the index.
+- `app/s/page.tsx` moved to `app/[slug]/page.tsx` (`git mv`, or `mv` and `git rm --cached`) and edited, then
+  `git add -- 'app/[slug]/page.tsx'`: git 2.53.0 stages it; the builtin refuses, `Not implemented: git.add.glob-pathspec
+  (app/[slug]/page.tsx is also app/s/page.tsx)`, 128, and the index keeps what it had (`AM` after `git mv`). Loud.
+  So from `app/u`; from `app/blog` as git. `git add .` stages it. `git log` beside `app/s`: `shell/git-log-other-forms`.
+  Audit 2026-12-29 A10, S4. `reference/git-audit-2026-12-29/a10.mts`, output `a10.txt`. Where: `packages/shell/src/commands/_git-pathspec.ts`.

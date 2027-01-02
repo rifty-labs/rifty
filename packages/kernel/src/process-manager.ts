@@ -528,7 +528,7 @@ export class ProcessManager {
   ): { cwd: string; federation: ProcessFederationLease | null; pid: number } {
     const cwd = options.cwd ?? specCwd ?? this.table.get(ppid)?.cwd ?? DEFAULT_CWD;
     const federation = reserveProcessFederation(options.federated === true, command, ppid, cwd);
-    const pid = options.threadIdentity?.pid ?? federation?.pid ?? this.allocateLocalPid();
+    const pid = options.threadIdentity?.pid ?? federation?.pid ?? this.allocateLocalPid(ppid);
     return { cwd, federation, pid };
   }
 
@@ -606,9 +606,12 @@ export class ProcessManager {
     this.nextPid = firstPidAt(now);
   }
 
-  private allocateLocalPid(): number {
+  private allocateLocalPid(ppid: number): number {
     let pid = this.nextPid;
-    while (this.table.has(pid) || this.pendingRemote.has(pid)) pid = pidAfter(pid);
+    // Nor a number a process has as its parent: a Node host's OS pid is its children's (B47).
+    const taken = new Set([ppid]);
+    for (const [own, { treeParentPid }] of this.table) taken.add(own).add(treeParentPid);
+    while (taken.has(pid) || this.pendingRemote.has(pid)) pid = pidAfter(pid);
     this.nextPid = pidAfter(pid);
     return pid;
   }
@@ -623,7 +626,7 @@ export class ProcessManager {
     if (!this.ownsProcess(ownerPid, ppid)) {
       throw childRefused(PROCESS_RESERVE_RPC, ppid, ownerPid, this.table.get(ppid));
     }
-    const pid = this.allocateLocalPid();
+    const pid = this.allocateLocalPid(ppid);
     this.pendingRemote.set(pid, {
       command,
       ppid,

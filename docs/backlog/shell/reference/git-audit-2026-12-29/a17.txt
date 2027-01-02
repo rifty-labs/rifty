@@ -1,0 +1,6 @@
+# git version 2.53.0, Node v24.16.0
+nothing inherited, config --local core.hooksPath | git {"status":0,"stdout":".custom\n","stderr":""} | rifty {"status":0,"stdout":".custom\n","stderr":""}
+core.autocrlf=input, config --local core.hooksPath | git {"status":0,"stdout":".custom\n","stderr":""} | rifty {"status":128,"stdout":"","stderr":"Not implemented: git.c.core.autocrlf\n"}
+core.autocrlf=input, status --short | git {"status":0,"stdout":"","stderr":""} | rifty {"status":128,"stdout":"","stderr":"Not implemented: git.c.core.autocrlf\n"}
+core.autocrlf=false, config --local core.hooksPath | rifty {"status":0,"stdout":".custom\n","stderr":""}
+user.name=X, config --local core.hooksPath | rifty {"status":0,"stdout":".custom\n","stderr":""}

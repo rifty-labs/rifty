@@ -1,0 +1,21 @@
+39d0f3ba95 (git checkout 39d0f3ba95 -- packages/npm-client/src), 2027-01-01, Node v24.16.0, Linux x64, npm 11.21.3
+
+# probe.mts moved
+## d is there; the project asks the registry for another d
+npm | exit 0 | node_modules/d: a package | node_modules/carrier/node_modules/d: ../../../d
+rifty, nobody runs scripts | resolves | node_modules/d: a package | node_modules/carrier/node_modules/d: absent | told ["optional d is left out: Not implemented: npm-client.lifecycle.postinstall"]
+## d is there; the project gives the directory another name
+npm | exit 0 | node_modules/d: absent | node_modules/e: ../d
+rifty, nobody runs scripts | resolves | node_modules/d: absent | node_modules/e: absent | told ["optional e is left out: Not implemented: npm-client.lifecycle.postinstall"]
+
+# table.mts compare: main, then the attempt
+steps 5940, the same 4040
+360 after the terminal, d is new: gone node_modules/post; main refused
+180 after the terminal: gone node_modules/post; main refused
+by the command in the row, the fifth is `npm ci`: [[1,108],[2,108],[3,108],[4,108],[5,108]]
+
+# the same, the attempt with ../scripted-package-taken-away-without-a-host/prototype-1.diff (git apply -3)
+steps 5940, the same 3760
+72 after the terminal, d is new: gone node_modules/post; main refused
+36 after the terminal: gone node_modules/post; main refused
+by the command in the row, the fifth is `npm ci`: [[5,108]]

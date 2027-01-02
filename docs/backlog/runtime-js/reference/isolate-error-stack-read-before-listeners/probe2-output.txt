@@ -1,0 +1,27 @@
+getterUnhandled.mjs
+  node : 1 "reads before exit listener: 0\n" "file:<cwd>/p.mjs:1|let n = 0; const e = new Error('x'); Object.defineProperty(e, 'stack', { configurable: true, get() { n++; return 'S' + n; } }); process.on('exit', () => { process.stdout.write('reads before exit listener: ' + n + '\\n'); }); throw e;|                     ^||[S3]||Node.js v24.16.0|"
+  rifty: 1 "reads before exit listener: 1\n" "[S4]||Node.js v24.16.0|"
+getterUnhandled.cjs
+  node : 1 "reads before exit listener: 0\n" "<cwd>/p.cjs:1|let n = 0; const e = new Error('x'); Object.defineProperty(e, 'stack', { configurable: true, get() { n++; return 'S' + n; } }); process.on('exit', () => { process.stdout.write('reads before exit listener: ' + n + '\\n'); }); throw e;|                                                                                                                                                                                                                                ^||[S3]||Node.js v24.16.0|"
+  rifty: 1 "reads before exit listener: 0\n" "[S3]||Node.js v24.16.0|"
+monitorReads.mjs
+  node : 1 "monitor Error: m\n" "file:<cwd>/p.mjs:1|process.on('uncaughtExceptionMonitor', (e) => { console.log('monitor', e.stack.split('\\n')[0]); }); throw new Error('m');|                                                                                                          ^||Error: m||Node.js v24.16.0|"
+  rifty: 1 "monitor Error: m\n" "file://<cwd>/p.mjs:1|process.on('uncaughtExceptionMonitor', (e) => { console.log('monitor', e.stack.split('\\n')[0]); }); throw new Error('m');|                                                                                                          ^||Error: m||Node.js v24.16.0|"
+monitorReads.cjs
+  node : 1 "monitor Error: m\n" "<cwd>/p.cjs:1|process.on('uncaughtExceptionMonitor', (e) => { console.log('monitor', e.stack.split('\\n')[0]); }); throw new Error('m');|                                                                                                    ^||Error: m||Node.js v24.16.0|"
+  rifty: 1 "monitor Error: m\n" "Error: m||Node.js v24.16.0|"
+exitReads.mjs
+  node : 1 "exit Error: updated\n" "file:<cwd>/p.mjs:1|const e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; console.log('exit', e.stack.split('\\n')[0]); }); throw e;|          ^||Error: updated||Node.js v24.16.0|"
+  rifty: 1 "exit Error: initial\n" "file://<cwd>/p.mjs:1|const e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; console.log('exit', e.stack.split('\\n')[0]); }); throw e;|          ^||Error: initial||Node.js v24.16.0|"
+exitReads.cjs
+  node : 1 "exit Error: updated\n" "<cwd>/p.cjs:1|const e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; console.log('exit', e.stack.split('\\n')[0]); }); throw e;|                                                                                                                                   ^||Error: updated||Node.js v24.16.0|"
+  rifty: 1 "exit Error: updated\n" "Error: updated||Node.js v24.16.0|"
+exitReject.mjs
+  node : 1 "" "file:<cwd>/p.mjs:1|const e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; }); Promise.reject(e);|          ^||Error: updated||Node.js v24.16.0|"
+  rifty: 1 "" "Error: initial||Node.js v24.16.0|"
+exitReject.cjs
+  node : 1 "" "<cwd>/p.cjs:1|const e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; }); Promise.reject(e);|          ^||Error: updated||Node.js v24.16.0|"
+  rifty: 1 "" "Error: initial||Node.js v24.16.0|"
+exitReject.e
+  node : 1 "" "[eval]:1|const e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; }); Promise.reject(e);|          ^||Error: updated||Node.js v24.16.0|"
+  rifty: 1 "" "[eval]:1|const e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; }); Promise.reject(e);|          ^||Error: initial||Node.js v24.16.0|"

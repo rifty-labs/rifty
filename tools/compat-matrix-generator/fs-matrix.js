@@ -207,6 +207,16 @@ export const fsMatrix = {
       "Checked, then dropped: the call answers before the bytes are durable (Node: after `fsync`); a store nothing persists has nothing to wait for. A stream's `flush` calls `fsync` (row above). Owner: `backlog/runtime-js/fs-write-file-flush-ignored`",
     ],
     [
+      'A sync call near the end of the stack, in the realm that owns an OPFS store (by the code: the SDK without isolation)',
+      '⚠️',
+      'May lose its change silently, or stop the saving: whether it throws `RangeError` or returns, its change can be in memory and not on the disk while `flush()` reports 0 failures, or nothing after it is saved until the storage is opened again. `backlog/vfs/opfs-drain-enqueue-out-of-stack-never-settles`',
+    ],
+    [
+      "Many concurrent reads of the replica's async view (`asyncVfs()` after `initBackend` with storage, in an embedder's own Worker) behind thousands of writes not yet saved",
+      '⚠️',
+      "Each read behind a pending write waits for every pending write, at a cost of its own: memory held grows with reads × pending writes. `createReadStream` imported from `@riftydev/runtime-js/builtins/fs` there reads through the same view. Measured 2027-01-01 (not a promised limit): N writes then N reads, Node v24.16.0 2.8 GB at 4 096, out of memory at 6 000; Chromium 148, a Worker, the tab crashed at 8 000, answered at 6 000. The Workbench, the playground, a guest's `fs` and `git` of a `Shell` do not read this way. `backlog/vfs/replica-read-barrier-promises-grow-with-pending-ops`",
+    ],
+    [
       'fd write cost per host',
       '⚠️',
       "A write by descriptor (`write`/`writeSync`/`writev`, `FileHandle.write`, a `WriteStream`'s burst, `writeFile`/`appendFile` on an fd) moves its bytes, not the file's (ADR-0576 correction 2026-12-09; counted at the store seam, `fs-write-cost.test.ts`): in-process and isolate memory write in place into a buffer that doubles; a COI or no-COI child sends pieces of at most 256 KiB, each its bytes + 14 + the path, the owner reads nothing (`sync-rpc-fs-write-range.test.ts`); a whole-file write crosses as binary `fs.writeChunk` pieces of at most 256 KiB, the later ones appended on the owner without reading the file (relayed through a parent: `fs.writeRange`; `sync-rpc-fs-write-chunk.test.ts`). Not by range: an OPFS store copies the whole file per write in the `files` layout and once per commit in `replica` (`backlog/vfs/opfs-persist-by-range`); Workbench's publication of a child's write the Files view reads scans the project, O(project files) — a write to `/tmp`, `$HOME` or under `node_modules`/`.git`/`dist` publishes nothing (ADR-0599) (`backlog/perf/workbench-guest-write-cost-grows-with-project`); WASI `fd_write` rewrites the whole file (`backlog/runtime-wasi/wasi-fd-write-by-range`)",
