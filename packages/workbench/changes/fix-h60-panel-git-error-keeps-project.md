@@ -1,0 +1,1 @@
+- Playground: a repository git refuses (a bad `.git/config` line) no longer keeps the project closed after a reload. The project opens, Source Control reports the refusal (`Retry scm` names the file and line), and repairing the file in the terminal brings the panel back. A failing disk under that read still fails the open.
