@@ -658,7 +658,7 @@ with `sandboxErrorKind(outcome.error) === 'registry-missing'`. Existing dependen
 remain usable. Per-call host `install({ registryUrl })` does not connect later shell
 calls. Install shares command busy/Stop and project readonly policy; installs that programs
 of one command start go one at a time. `npm install` and `npm ci` run install scripts as npm does;
-`toolchain.install` refuses a package that has some. Unsupported specs and flags retain their
+`toolchain.install` refuses a package that has some, unless `ignore-scripts` of an `.npmrc` installs it without them, as npm. Unsupported specs and flags retain their
 existing loud errors.
 
 ### Git over a CORS proxy
