@@ -34,6 +34,9 @@ dependency's install script fails (exit 6 in both).
 The last row: no other dependency added, COI, `main` d6488c5f3f, 2027-01-01, `reference/hand-patch-after-open/main.txt`, printed by
 `probe.spec.ts` and `npm.mts` beside it. After that `npm install` the record is there, and the same edit stays at the next one.
 
+No-COI `toolchain.install` loses the edit in two more states, a second install in a row and a new session:
+`scripted-package-taken-away-without-a-host.md`, row 8.
+
 An install cut off leaves the same: it takes the record away before its first change. So does one cancelled while it
 writes, unless an install script was to run: then the tree and the record are put back, and the edit stays, as after a
 failed script. An edit in `holder`, an update of `tool` stopped at each of 25 changes, then `npm install` in the same
