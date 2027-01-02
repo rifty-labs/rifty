@@ -35,7 +35,7 @@ tree:
 `t/sub` as it was, Node `EINVAL`; `cpSync` with a `filter` and `force: true` Node `ok` and `t/sub` the file, rifty
 `EISDIR` and `t/sub` as it was.
 
-Open #2347 changes this walk (`copy-paths.ts`); the probe is run again after it merges.
+Run again on `main` 1727b2566e after #2347, 2027-01-02: the output is the same.
 
 Dedup: `fs-async-option-corners.md` has the not-recursive `ERR_FS_EISDIR` / `EISDIR` (its last row);
 `fs-generated-sequence-divergences-from-node.md` has the file onto a directory of `cpSync` without a filter (rifty

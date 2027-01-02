@@ -29,8 +29,9 @@ file of that name: `ENOTEMPTY`, as no-COI. So no-COI answers as Linux for the di
 empty one (which layer lets it: not traced). Typed in either tier: `rmdir` is not a command (exit 127, compat
 `shell.md`), `mv -T` `NotImplementedError` (`shell.mv.-T`).
 
-Dedup: `install-record-visible-in-node-modules.md` has the file seen by `readdir` and its moves and copies, not this
-(that file is edited by open #2347, so this is its own record); `refused-rename-onto-tree-drops-record.md` §Beside it has
+Run again on `main` 1727b2566e after #2347, 2027-01-02: the output is the same.
+
+Dedup: `install-record-visible-in-node-modules.md` has the file seen by `readdir` and its moves and copies, not this; `refused-rename-onto-tree-drops-record.md` §Beside it has
 `rmdirSync(node_modules)` with packages in it (ENOTEMPTY, the record gone, COI). Compat: `package-tooling.md` row "npm
 commands beside rifty's install" says the file is there beside the packages. Nothing in `docs/process/traps.md` or
 `docs/adr/README.md` §Declined concepts (searched: record, stamp, ENOTEMPTY, rmdir).
