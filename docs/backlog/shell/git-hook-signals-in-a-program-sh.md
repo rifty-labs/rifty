@@ -5,7 +5,7 @@ title: "git over its hook gets the signals of a program's `sh -c` as a process o
 created: 2027-01-02
 why: "Ctrl-C over a program's `sh -c` that traps INT and runs `git commit` makes the commit when the hook's program catches the key"
 user_story: "As a user whose release script runs `git commit` in a `sh -c`, I want Ctrl-C during the hook to stop the commit, but today it is made."
-sources: [tests/integration/shell-command-in-child-sh.parity.test.ts, tests/integration/fixtures/shell-command-in-child-sh.json, docs/backlog/shell/reference/a33-signal-readings.md, https://github.com/rifty-labs/rifty/pull/2331, https://github.com/rifty-labs/rifty/pull/2304]
+sources: [tests/integration/shell-command-in-child-sh.parity.test.ts, tests/integration/fixtures/shell-command-in-child-sh.json, docs/backlog/shell/reference/a33-signal-readings.md, https://github.com/rifty-labs/rifty/pull/2331, https://github.com/rifty-labs/rifty/pull/2304, https://github.com/rifty-labs/rifty/pull/2247]
 code: [packages/shell/src/foreground-sh.ts, packages/shell/src/commands/_git-hooks.ts, packages/shell/src/child-shell.ts, packages/runtime-js/src/builtins/child_process-under.ts]
 ---
 
@@ -25,7 +25,11 @@ push git does not:
 | INT to the `sh`'s pid alone, a bash hook that `exec`s its program | the hook hears nothing; the sh dies, or its trap runs | the hook's program hears it: the `exec` took the sh's place (`globalProcessManager.replaced`). It exits 0: **the commit is made** |
 | a signal to git's pid | git dies, `128+n` | there is no git in the table: `process.ppid` of the hook is the `sh` |
 | `spawn('git', ['commit'])`: INT to its pid, the same hook; INT to its group, a bash hook with an INT trap of its own | git dies, no commit | the hook has git's process: its program or its trap takes the signal, **the commit is made** |
-| a bash pre-commit that does `kill $$` | the hook dies, no commit | `No such process`, it goes on: **the commit is made** |
+| a bash pre-commit that does `kill $$`, git in a `sh -c` | the hook dies, no commit | `No such process`, it goes on: **the commit is made** |
+
+A bash hook whose `exec` is not its own (`sh -c 'exec node h.cjs'`) reads as live. Under `spawn('git', …)` `runHook` drops
+`replaces` from git's context but keeps `process.replace`: so the hook's bash takes git's process; its `kill $$` ends git
+(live: git exits 1; no commit in either).
 
 14 differ by a word alone: rifty reports a hook that died of INT or QUIT (`error: … died of signal 2`, in a push `failed to push
 some refs` too), git 2.53 says nothing of INT, QUIT and PIPE, `trap '' INT` or not. A task of its own (A60); done in `34220d11de` of the
@@ -49,13 +53,15 @@ Review of PR #2331: five rounds, five blockers. The code of the last: branch `t3
    EXIT` in a pre-commit → `NotImplementedError('shell.kill.group')`, no commit (live and main: `No such process`, commit); `kill $$`
    in a post-commit → `st=143` (0); INT to `$$` from a child of a hook that traps or ignores it → no commit (commit).
 
-What held in the third: no git in the line = main (444 lines about pids, 384 signalled, 72 not, 168 under COI), and the rows of
-the table above but the last.
+What held in the third: no git in the line = main (444 lines about pids, 384 others, 361 of them
+signalled, 156 about pids under COI); git with no signal = main (72); of the table above the first three lines, and INT to a
+spawned git's pid. Not its INT to the group under a hook's own trap: that bash listens in git's process (`runShellProcess`).
 
 ## Next attempt
 
 Start: the reference branch with `replace: false` for git's record in `inGroup` (`foreground-sh.ts`), so that a hook's bash keeps
-its number of today. By reading it takes back the three of design 3, and leaves the table's last line. Not run.
+its number of today. By reading it takes back the three of design 3, and leaves the table's last line and the hook's own trap in
+a spawned git. Not run.
 
 Measure before any review, three columns (the change, #2304, main) against live:
 

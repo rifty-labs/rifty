@@ -238,8 +238,9 @@ for (const [form, line] of [
     signal: null,
     tree: true,
   };
-// No git: a program's line goes as on main. A bash file that `exec`s its program: a `bash -c` gives its place to its last command,
-// so the program is the process that was started; any other shell stays above it.
+// No git: a program's line goes as on main. A bash file that `exec`s its program: live, a `bash -c` with no
+// INT trap gives its place to its last command with no redirect, so the program is the process that was
+// started; any other shell stays above it.
 for (const [form, line] of [
   ['bash -c, its one command', 'bash:./start.sh'],
   ['bash -c, its one command, assigned', 'bash:X=1 ./start.sh'],
@@ -301,7 +302,7 @@ ROWS["the tree: the hook's program under a git that is the whole `bash -c`"] = {
   signal: null,
   tree: true,
 };
-// A bash of this realm under a sh that traps INT is no process of the machine's: a git in its place is one.
+// git in a bash under a sh that traps INT: live, git is a process there, in the bash's place or under it.
 for (const [form, inner] of [
   ['its one command', COMMIT],
   ['its last command', `true && ${COMMIT}`],
